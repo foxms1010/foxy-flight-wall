@@ -9,13 +9,6 @@
 
 #include <lvgl.h>
 
-namespace ui_constants {
-    constexpr int32_t kTitleYOffset = -30;  ///< Vertical offset of the title from the screen center, in pixels.
-    constexpr int32_t kTitleXOffset = 0;  ///< Horizontal offset of the title from the screen center, in pixels.
-    constexpr int32_t kButtonYOffset = 30;  ///< Vertical offset of the demo button from the screen center, in pixels.
-    constexpr int32_t kButtonXOffset = 0;  ///< Horizontal offset of the demo button from the screen center, in pixels.
-}
-
 /**
  * @brief Handles to the widgets that ui_create() builds.
  *

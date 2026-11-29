@@ -53,6 +53,17 @@ if you don't already have them.
    ```
 
 5. Add `C:\msys64\ucrt64\bin` to your user **Path**, the same way as in step 2.3.
+
+   Other apps can ship their own copies of the DLLs gcc needs (Inkscape's `libmpfr-6.dll`
+   and Git's `mingw64\bin` are common ones). Windows searches the **system** Path before the
+   **user** Path, so if one of those apps is on the system Path, gcc loads its DLL instead.
+   gcc then exits with `Error 1` and prints nothing else. The fix is to add
+   `C:\msys64\ucrt64\bin` to the **system** Path (admin needed) and move it above those
+   entries. For a one-off workaround, put it first in the current terminal only:
+
+   ```powershell
+   $env:Path = "C:\msys64\ucrt64\bin;" + $env:Path
+   ```
 6. Open a **new** Windows terminal and check:
 
    ```bash

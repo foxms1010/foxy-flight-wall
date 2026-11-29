@@ -43,10 +43,10 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 | `src/app/` | UI and flight logic shared by every target; `hal.h` declares the hardware interface |
 | `src/app/strings.h` | All user-visible text |
 | `src/platform/sim/` | Desktop simulator: `main()`, HAL via SDL and `std::chrono` |
-| `src/platform/fake/` | HAL for tests: settable clock, records calls *(planned)* |
+| `src/platform/fake/` | HAL for tests: hand-driven clock, in-memory display, settable pointer; test controls in `hal_fake.h` |
 | `src/platform/cyd/` | Device firmware: `setup()`/`loop()`, HAL via LovyanGFX and Arduino *(planned)* |
 | `src/platform/<name>/platform_config.h` | That platform's hardware constants (display size, pins) |
-| `test/test_<module>/` | One Unity test suite per `src/app/` module, each with its own `main()` |
+| `test/test_<module>/` | One Unity test suite per `src/app/` module, each with its own `main()`; `test_hal_fake` checks the fake keeps the `hal.h` contract |
 | `docs/` | Developer docs |
 
 ### Commands

@@ -1,37 +1,49 @@
+// Copyright 2026 foxms1010
+// SPDX-License-Identifier: Apache-2.0
+
+/**
+ * @file main.cpp
+ * @brief Desktop simulator entry point: opens an SDL window and runs the app in it.
+ *
+ * Temporary home. The HAL refactor moves this file to src/platform/sim/, where main() will
+ * only call app_setup() and app_loop().
+ */
 #include <lvgl.h>
+
 #include <chrono>
 #include <thread>
 
-// LVGL needs a millisecond clock. On the CYD this will be Adruino's millis().
+#include "app/ui.h"
+
+/**
+ * @brief Milliseconds since the first call, from the host's steady clock.
+ *
+ * LVGL calls this to drive its timers and animations. On the CYD this will be Arduino's
+ * millis().
+ *
+ * @return Elapsed time in milliseconds. Wraps after about 49 days, as millis() does.
+ */
 static uint32_t tick_ms() {
     using namespace std::chrono;
-    static const auto start = steady_clock::now();
+    static const auto start = steady_clock::now();  // set once, on the first call
     return (uint32_t)duration_cast<milliseconds>(steady_clock::now() - start).count();
 }
 
-static int taps = 0;
-
-static void on_tap(lv_event_t* e) {
-    auto* label = static_cast<lv_obj_t*>(lv_event_get_user_data(e));
-    lv_label_set_text_fmt(label, "Tapped %d times!", ++taps);
-}
-
+/**
+ * @brief Starts LVGL with an SDL window and mouse, builds the UI, then runs LVGL forever.
+ *
+ * Order matters: the display must exist before ui_create() draws on it and before the
+ * mouse attaches to it.
+ *
+ * @return Never returns. Closing the window exits the process from inside LVGL's SDL driver.
+ */
 int main() {
     lv_init();
     lv_tick_set_cb(tick_ms);
 
-    lv_sdl_window_create(320, 240);
-    lv_sdl_mouse_create();          // the mouse stands in for the touchscreen
-
-    lv_obj_t* title = lv_label_create(lv_screen_active());
-    lv_label_set_text(title, "Hello, Foxy Flight Wall!");
-    lv_obj_align(title, LV_ALIGN_CENTER, 0, -30);
-
-    lv_obj_t* button = lv_button_create(lv_screen_active());
-    lv_obj_align(button, LV_ALIGN_CENTER, 0, 30);
-    lv_obj_t* button_label = lv_label_create(button);
-    lv_label_set_text(button_label, "Tap me!");
-    lv_obj_add_event_cb(button, on_tap, LV_EVENT_CLICKED, button_label);
+    lv_sdl_window_create(320, 240);  // TODO: use kDisplayWidth/kDisplayHeight from a sim platform_config.h
+    ui_create();                     // builds the home screen on the active display
+    lv_sdl_mouse_create();           // the mouse stands in for the touchscreen
 
     while (true) {
         lv_timer_handler();  // LVGL redraws and handles input here
