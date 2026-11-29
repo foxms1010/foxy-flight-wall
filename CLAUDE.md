@@ -40,9 +40,13 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 
 | Path | Contents |
 |---|---|
-| `src/app/` | UI and flight logic shared by every target |
-| `src/platform/sim/` | Desktop simulator: `main()`, SDL window, mouse as touch |
-| `src/platform/cyd/` | Device firmware: `setup()`/`loop()`, LovyanGFX, Wi-Fi *(planned)* |
+| `src/app/` | UI and flight logic shared by every target; `hal.h` declares the hardware interface |
+| `src/app/strings.h` | All user-visible text |
+| `src/platform/sim/` | Desktop simulator: `main()`, HAL via SDL and `std::chrono` |
+| `src/platform/fake/` | HAL for tests: settable clock, records calls *(planned)* |
+| `src/platform/cyd/` | Device firmware: `setup()`/`loop()`, HAL via LovyanGFX and Arduino *(planned)* |
+| `src/platform/<name>/platform_config.h` | That platform's hardware constants (display size, pins) |
+| `test/test_<module>/` | One Unity test suite per `src/app/` module, each with its own `main()` |
 | `docs/` | Developer docs |
 
 ### Commands
@@ -50,18 +54,27 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 | Task | Command |
 |---|---|
 | Build and run the simulator | `pio run -e native -t exec` |
-| Build the simulator only | `pio run -e native` |
+| Run all tests | `pio test -e test` |
+| Run one test suite | `pio test -e test -f test_ui` |
+| Show resolved build config | `pio project config` |
 
 ### Architecture rules
 
-- `src/app/` includes only `lvgl.h` and standard C++. Never SDL, Arduino or LovyanGFX headers.
-- Each platform owns its entry point and its LVGL setup: tick source, display and input drivers.
-  Shared code is reached through functions such as `ui_create()`.
-- Each `[env:*]` in `platformio.ini` picks its sources with `build_src_filter`
-  (`+<app/> +<platform/NAME/>`).
-- Hardware-specific services (network, clock, storage) go behind an interface in `src/app/`,
-  with one implementation per platform. The simulator uses saved JSON fixtures instead of
-  live APIs.
+- `src/app/` includes only `lvgl.h`, `hal.h` and standard C++. Never SDL, Arduino or
+  LovyanGFX headers. Tests run headless, so nothing in `src/app/` may need SDL.
+- `hal.h` is a set of free functions. Each build links exactly one implementation,
+  chosen by `build_src_filter`: `native` uses sim, `test` uses fake, `cyd` uses cyd.
+- Platform entry points only call `app_setup()` and `app_loop()`.
+- Network and storage services become interfaces in `src/app/` with one implementation per
+  platform. The simulator and the tests use saved JSON fixtures instead of live APIs.
+- No hard-coded literals. Text goes in `src/app/strings.h`, and hardware constants go in
+  `platform_config.h`. App code reads the display size from LVGL at runtime, and tests
+  compare against those constants. Constants are `constexpr`, live in a namespace, and are
+  named `kPascalCase`.
+- UI builders return a struct of widget handles (e.g. `UiHandles ui_create()`) instead of
+  keeping widget pointers in globals. Calling a builder again resets its state.
+- In `platformio.ini`, shared settings live in `[base]`. Each env uses `extends = base` and
+  starts every list setting with `${base.<key>}`.
 
 ### Repository rules
 
@@ -69,7 +82,8 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 - Never commit credentials. Wi-Fi and API keys live in `secrets.h` (gitignored); commit a
   `secrets.example.h` with placeholder values.
 - New source files start with:
-  `// Copyright 2026 foxms1010` and `// SPDX-License-Identifier: Apache-2.0`.
+  `// Copyright 2026 foxms1010` and `// SPDX-License-Identifier: Apache-2.0`. Headers then
+  use `#pragma once`.
   Code ported from TheFlightWall also gets
   `// Adapted from TheFlightWall (AxisNimble), modified.` (the Apache-2.0 license requires it).
 - Pin dependency versions exactly in `lib_deps` (e.g. `lvgl/lvgl@9.2.2`).
