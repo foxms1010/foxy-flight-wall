@@ -1,0 +1,95 @@
+# Developer setup (Windows)
+
+Everything you need to build Foxy Flight Wall for the device and for the desktop simulator.
+
+| Tool | Needed for | Where it lives |
+|---|---|---|
+| PlatformIO IDE (VS Code extension) | Building and flashing firmware | VS Code extensions |
+| PlatformIO Core (`pio`) | Command-line builds; installed automatically by the extension | `%USERPROFILE%\.platformio` |
+| MSYS2 with gcc, gdb, SDL2 | Building and debugging the desktop simulator | `C:\msys64` |
+| CH340 USB driver | Talking to the board over USB (only once you have hardware) | Windows drivers |
+
+## 1. Git and VS Code
+
+Install [Git for Windows](https://git-scm.com/download/win) and [VS Code](https://code.visualstudio.com/)
+if you don't already have them.
+
+## 2. PlatformIO
+
+1. In VS Code, open the Extensions view (`Ctrl+Shift+X`), search for **PlatformIO IDE**, and click
+   **Install**. It also installs Microsoft's **C/C++** extension, which it depends on.
+2. On first run the extension downloads its own Python and installs PlatformIO Core into
+   `%USERPROFILE%\.platformio`. Progress shows in the bottom-right corner. When it says installation
+   is complete, click **Reload Now**.
+3. Put the `pio` command on your PATH so it works in any terminal:
+   1. Find the folder that contains `pio.exe`. It's either `%USERPROFILE%\.platformio\penv\Scripts`
+      or `%USERPROFILE%\.platformio\penv\bin`, depending on the installer version.
+   2. Press the Windows key and search for **Edit environment variables for your account**.
+   3. Select **Path** → **Edit** → **New**, paste that folder, and click **OK** in each dialog.
+4. **Fully quit VS Code** (close every window) and start it again, then open a terminal and check.
+   VS Code's terminals inherit PATH from VS Code itself, which only reads PATH when it starts, so
+   opening a new terminal tab isn't enough.
+
+   ```bash
+   pio --version
+   ```
+
+## 3. MSYS2 (compiler, debugger and SDL2 for the simulator)
+
+1. Install MSYS2 from [msys2.org](https://www.msys2.org/) using the default folder, `C:\msys64`.
+   You can also use `winget install MSYS2.MSYS2`.
+2. From the Start menu, open **MSYS2 UCRT64**. Make sure it's the UCRT64 shell, not plain MSYS2.
+3. Update the package database. The window may close partway through; if it does, reopen it and run
+   the command again until it reports nothing left to do.
+
+   ```bash
+   pacman -Syu
+   ```
+
+4. Install the compiler, debugger and SDL2:
+
+   ```bash
+   pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb mingw-w64-ucrt-x86_64-SDL2
+   ```
+
+5. Add `C:\msys64\ucrt64\bin` to your user **Path**, the same way as in step 2.3.
+6. Open a **new** Windows terminal and check:
+
+   ```bash
+   gcc --version
+   ```
+
+   ```bash
+   gdb --version
+   ```
+
+   Then check that both resolve to `C:\msys64\ucrt64\bin`:
+
+   ```bash
+   where.exe gcc gdb
+   ```
+
+## 4. CH340 USB driver (when you have the board)
+
+The ESP32-2432S028R uses a CH340 USB-to-serial chip.
+
+1. Plug the board in and open **Device Manager**. If it shows up under **Ports (COM & LPT)** as
+   `USB-SERIAL CH340 (COMx)`, you're done.
+2. If it doesn't, install the CH340 driver from the chip maker, WCH
+   ([wch-ic.com](https://www.wch-ic.com/), driver `CH341SER.EXE`), then plug the board in again.
+
+## 5. Git identity (one time per machine)
+
+```bash
+git config --global user.name "Your Name"
+```
+
+```bash
+git config --global user.email "<id>+<username>@users.noreply.github.com"
+```
+
+```bash
+git config --global init.defaultBranch main
+```
+
+Your GitHub noreply address is shown under GitHub → Settings → Emails.
