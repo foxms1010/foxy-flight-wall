@@ -88,6 +88,11 @@ The ESP32-2432S028R uses a CH340 USB-to-serial chip.
    `USB-SERIAL CH340 (COMx)`, you're done.
 2. If it doesn't, install the CH340 driver from the chip maker, WCH
    ([wch-ic.com](https://www.wch-ic.com/), driver `CH341SER.EXE`), then plug the board in again.
+3. If nothing appears at all, try another USB cable. Many cables only carry power.
+
+The first `pio run -e cyd` downloads the ESP32 platform, the Arduino core and the Xtensa
+compiler (several hundred MB) into `%USERPROFILE%\.platformio`. Let it finish; later builds
+reuse them.
 
 ## 5. Git identity (one time per machine)
 

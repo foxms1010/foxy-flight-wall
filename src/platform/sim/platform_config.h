@@ -14,10 +14,10 @@
 
 namespace platform_cfg {
 
-/** Width of the simulator window's drawing area, in pixels. */
-constexpr int32_t kDisplayWidth = 320;
+    /** Width of the simulator window's drawing area, in pixels. */
+    constexpr int32_t kDisplayWidth = 320;
 
-/** Height of the simulator window's drawing area, in pixels. */
-constexpr int32_t kDisplayHeight = 240;
+    /** Height of the simulator window's drawing area, in pixels. */
+    constexpr int32_t kDisplayHeight = 240;
 
 }  // namespace platform_cfg
