@@ -5,19 +5,23 @@
  * @file test_main.cpp
  * @brief Unity tests for app_setup() and app_loop(), run against the fake HAL.
  *
- * These check the startup sequence and the main loop from the outside: what exists on screen
- * after setup, how a HAL failure is passed up, and that the loop drives LVGL with the HAL's
- * clock and pointer.
+ * These check the startup sequence and the main loop from the outside: what's on screen after
+ * setup, how a HAL failure is passed up, and that the loop rotates flight cards on the HAL clock
+ * and on a tap through the HAL pointer.
  */
 #include <lvgl.h>
 #include <unity.h>
 
 #include <cstdint>  // uint32_t
-#include <cstdio>   // snprintf
+#include <cstring>  // strcmp
 
 #include "app/app.h"
-#include "app/strings.h"
+#include "app/demo_flights.h"
+#include "app/flight.h"
+#include "app/flight_list.h"
+#include "app/opensky_parser.h"
 #include "platform/fake/hal_fake.h"
+#include "platform/fake/platform_config.h"
 
 /**
  * Loop passes per step of a simulated tap. LVGL reads input and redraws every
@@ -26,24 +30,29 @@
  */
 constexpr int kLoopsPerPhase = static_cast<int>((3 * LV_DEF_REFR_PERIOD) / app_cfg::kLoopSleepMs + 1);
 
+/** The demo flights as the app should order them, computed independently by setUp(). */
+static Flight g_expected[app_cfg::kMaxFlights];
+static size_t g_expected_count = 0;
+
 /**
- * @brief Runs before every test: puts the fake HAL back to its starting state.
+ * @brief Runs before every test: resets the fake HAL and works out the expected flight order.
  *
- * Does not call lv_init(), because app_setup() owns that.
+ * Does not call lv_init(), because app_setup() owns that. The expected order comes from the
+ * parser and list modules, which have their own tests; here we check the app wires them up.
  */
 void setUp() {
     fake_hal_reset();
-    return;
+    const size_t parsed = parse_opensky_states(demo::kOpenSkyStatesJson, strlen(demo::kOpenSkyStatesJson),
+                                               g_expected, app_cfg::kMaxFlights);
+    g_expected_count = select_airborne_by_distance(g_expected, parsed, demo::kObserver);
 }
 
 /**
- * @brief Runs after every test: shuts LVGL down (a no-op if it never started) and resets the
- *        fake.
+ * @brief Runs after every test: shuts LVGL down (a no-op if it never started) and resets the fake.
  */
 void tearDown() {
     lv_deinit();
     fake_hal_reset();
-    return;
 }
 
 /**
@@ -55,37 +64,53 @@ static void run_loops(int count) {
     for (int i = 0; i < count; ++i) {
         app_loop();
     }
-    return;
 }
 
 /**
- * @brief Finds the first button on the active screen.
+ * @brief Searches @p obj and everything inside it for a label showing exactly @p text.
  *
- * The app doesn't hand out widget handles, so the test looks the button up the way a user
- * would find it: by what it is, not where it's stored.
- *
- * @return The button, or nullptr if the screen has none.
+ * @param obj   Object to start from, usually the active screen.
+ * @param text  Text to look for.
+ * @return True if some label shows that text.
  */
-static lv_obj_t* find_button() {
-    lv_obj_t* screen = lv_screen_active();
-    const uint32_t count = lv_obj_get_child_count(screen);
+static bool has_label_text(lv_obj_t* obj, const char* text) {
+    if (lv_obj_check_type(obj, &lv_label_class) && strcmp(lv_label_get_text(obj), text) == 0) {
+        return true;
+    }
+    const uint32_t count = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < count; ++i) {
-        lv_obj_t* child = lv_obj_get_child(screen, static_cast<int32_t>(i));
-        if (lv_obj_check_type(child, &lv_button_class)) {
-            return child;
+        if (has_label_text(lv_obj_get_child(obj, static_cast<int32_t>(i)), text)) {
+            return true;
         }
     }
-    return nullptr;
+    return false;
 }
 
 /**
- * @brief Successful setup returns true and puts the home screen on a display.
+ * @brief True if the screen is showing the card for the expected flight at @p index.
+ *
+ * @param index  Position in the expected closest-first list.
+ * @return Whether that flight's callsign is on screen.
  */
-void test_setup_succeeds_and_builds_ui() {
+static bool showing_flight(size_t index) {
+    return has_label_text(lv_screen_active(), g_expected[index].callsign);
+}
+
+/**
+ * @brief The demo data has enough airborne flights for these tests to mean something.
+ */
+void test_demo_data_has_flights() {
+    TEST_ASSERT_TRUE(g_expected_count >= 2);
+}
+
+/**
+ * @brief Successful setup returns true and shows the closest airborne flight.
+ */
+void test_setup_shows_closest_flight() {
     TEST_ASSERT_TRUE(app_setup());
 
     TEST_ASSERT_NOT_NULL(lv_display_get_default());
-    TEST_ASSERT_NOT_NULL(find_button());
+    TEST_ASSERT_TRUE(showing_flight(0));
 }
 
 /**
@@ -99,9 +124,6 @@ void test_setup_initializes_hal_once() {
 
 /**
  * @brief If the HAL fails, setup returns false and builds nothing.
- *
- * hal.h says the caller must not create widgets after a failed init, so there must be no
- * display at all, and therefore no screen to put widgets on.
  */
 void test_setup_returns_false_when_hal_fails() {
     fake_hal_set_init_fails(true);
@@ -134,31 +156,39 @@ void test_loop_sleeps_for_loop_period() {
 }
 
 /**
- * @brief End to end: pressing and releasing the pointer on the button updates its label.
+ * @brief The card stays put until kCardIntervalMs has passed, then shows the next flight.
+ */
+void test_card_rotates_after_interval() {
+    TEST_ASSERT_TRUE(app_setup());  // fake clock is at 0
+
+    fake_hal_set_tick_ms(app_cfg::kCardIntervalMs - 1);
+    app_loop();
+    TEST_ASSERT_TRUE(showing_flight(0));
+
+    fake_hal_set_tick_ms(app_cfg::kCardIntervalMs);
+    app_loop();
+    TEST_ASSERT_TRUE(showing_flight(1));
+}
+
+/**
+ * @brief End to end: a tap anywhere on the card shows the next flight without waiting.
  *
  * Exercises the whole path a real tap takes: HAL pointer, LVGL's input timer (driven by the
- * HAL clock through app_loop()), the click event and the UI's handler.
+ * HAL clock through app_loop()), the click event and the app's handler.
  */
-void test_loop_turns_pointer_press_into_tap() {
+void test_tap_shows_next_flight() {
     TEST_ASSERT_TRUE(app_setup());
-    run_loops(kLoopsPerPhase);  // first render, so the button has its final position
+    run_loops(kLoopsPerPhase);  // first render
+    TEST_ASSERT_TRUE(showing_flight(0));
 
-    lv_obj_t* button = find_button();
-    TEST_ASSERT_NOT_NULL(button);
-    lv_area_t area;
-    lv_obj_get_coords(button, &area);
-    const int32_t x = (area.x1 + area.x2) / 2;  // center of the button
-    const int32_t y = (area.y1 + area.y2) / 2;
-
+    const int32_t x = platform_cfg::kDisplayWidth / 2;  // middle of the screen
+    const int32_t y = platform_cfg::kDisplayHeight / 2;
     fake_hal_set_pointer(x, y, true);   // finger down
     run_loops(kLoopsPerPhase);
     fake_hal_set_pointer(x, y, false);  // finger up: LVGL sends LV_EVENT_CLICKED
     run_loops(kLoopsPerPhase);
 
-    char expected[32];
-    snprintf(expected, sizeof(expected), strings::kTappedWithCount, 1);
-    lv_obj_t* label = lv_obj_get_child(button, 0);  // the button's only child is its label
-    TEST_ASSERT_EQUAL_STRING(expected, lv_label_get_text(label));
+    TEST_ASSERT_TRUE(showing_flight(1));
 }
 
 /**
@@ -168,11 +198,13 @@ void test_loop_turns_pointer_press_into_tap() {
  */
 int main() {
     UNITY_BEGIN();
-    RUN_TEST(test_setup_succeeds_and_builds_ui);
+    RUN_TEST(test_demo_data_has_flights);
+    RUN_TEST(test_setup_shows_closest_flight);
     RUN_TEST(test_setup_initializes_hal_once);
     RUN_TEST(test_setup_returns_false_when_hal_fails);
     RUN_TEST(test_setup_registers_hal_tick);
     RUN_TEST(test_loop_sleeps_for_loop_period);
-    RUN_TEST(test_loop_turns_pointer_press_into_tap);
+    RUN_TEST(test_card_rotates_after_interval);
+    RUN_TEST(test_tap_shows_next_flight);
     return UNITY_END();
 }

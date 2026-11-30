@@ -42,10 +42,12 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 |---|---|
 | `src/app/` | UI and flight logic shared by every target; `hal.h` declares the hardware interface |
 | `src/app/strings.h` | All user-visible text |
+| `src/app/` flight modules | `flight.h` (model), `opensky_parser`, `geo` (ported GeoUtils), `flight_list` (airborne, closest first), `carousel` (timed and tap-driven rotation), `flight_card` (screen), `demo_flights` (fixture compiled in until live fetching exists) |
 | `src/platform/sim/` | Desktop simulator: `main()`, HAL via SDL and `std::chrono` |
 | `src/platform/fake/` | HAL for tests: hand-driven clock, in-memory display, settable pointer; test controls in `hal_fake.h` |
-| `src/platform/cyd/` | Device firmware: `setup()`/`loop()`, HAL via LovyanGFX and Arduino *(planned)* |
+| `src/platform/cyd/` | Device firmware: `setup()`/`loop()`, HAL via LovyanGFX and Arduino |
 | `src/platform/<name>/platform_config.h` | That platform's hardware constants (display size, pins) |
+| `test/fixtures/` | Saved real API responses (e.g. `opensky_states_atl.json`); tests open them by path relative to the project folder |
 | `test/test_<module>/` | One Unity test suite per `src/app/` module, each with its own `main()`; `test_hal_fake` checks the fake keeps the `hal.h` contract |
 | `docs/` | Developer docs |
 
@@ -55,7 +57,7 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 |---|---|
 | Build and run the simulator | `pio run -e native -t exec` |
 | Run all tests | `pio test -e test` |
-| Run one test suite | `pio test -e test -f test_ui` |
+| Run one test suite | `pio test -e test -f test_flight_card` |
 | Show resolved build config | `pio project config` |
 
 ### Architecture rules
@@ -71,7 +73,7 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
   `platform_config.h`. App code reads the display size from LVGL at runtime, and tests
   compare against those constants. Constants are `constexpr`, live in a namespace, and are
   named `kPascalCase`.
-- UI builders return a struct of widget handles (e.g. `UiHandles ui_create()`) instead of
+- UI builders return a struct of widget handles (e.g. `FlightCardHandles flight_card_create()`) instead of
   keeping widget pointers in globals. Calling a builder again resets its state.
 - In `platformio.ini`, shared settings live in `[base]`. Each env uses `extends = base` and
   starts every list setting with `${base.<key>}`.
