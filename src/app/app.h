@@ -10,6 +10,8 @@
 #include <cstddef>  // size_t
 #include <cstdint>  // uint32_t
 
+#include "app/geo.h"  // GeoPoint
+
 class FlightSource;  // defined in flight_source.h; callers that provide one include that header
 
 /** App-wide settings: loop timing, card rotation, list size. */
@@ -35,12 +37,30 @@ constexpr uint32_t kCardIntervalMs = 3000;
 constexpr uint32_t kPollIntervalMs = 30000;
 
 /**
+ * How far from the viewer to look for aircraft, in km. OpenSky charges API credits by the
+ * size of the search area; a radius this size stays in the cheapest tier (under 25 square
+ * degrees) at any latitude the app is likely to run.
+ */
+constexpr double kSearchRadiusKm = 30.0;
+
+/**
  * Most aircraft the app keeps at once. Each Flight is under 100 bytes, so the whole list is
  * a fixed block of a few KB, allocated once.
  */
 constexpr size_t kMaxFlights = 100;
 
 }  // namespace app_cfg
+
+/**
+ * @brief Sets where the viewer is: distances are measured from here and the closest aircraft
+ *        comes first. Call before app_setup().
+ *
+ * Without this call the app uses the demo viewer position (Atlanta airport), which matches
+ * the built-in demo flights.
+ *
+ * @param observer  The viewer's position.
+ */
+void app_set_observer(GeoPoint observer);
 
 /**
  * @brief Chooses where flights come from. Call before app_setup().

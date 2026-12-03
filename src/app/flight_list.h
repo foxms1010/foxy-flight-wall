@@ -13,6 +13,17 @@
 #include "app/geo.h"
 
 /**
+ * @brief Whether an aircraft belongs on the display: in the air, with a known position.
+ *
+ * The single definition of "shown on a card", shared by select_airborne_by_distance() and by
+ * anything that wants to report how many aircraft will be shown.
+ *
+ * @param flight  Aircraft to check.
+ * @return True if it is not on the ground and both latitude and longitude are known.
+ */
+bool is_shown(const Flight& flight);
+
+/**
  * @brief Keeps only aircraft in the air with a known position, sorted closest-first.
  *
  * Works in place: the kept flights are moved to the front of @p flights, in order of distance

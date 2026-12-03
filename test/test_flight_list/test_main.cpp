@@ -104,6 +104,16 @@ void test_flight_position() {
 }
 
 /**
+ * @brief is_shown() is true only for aircraft in the air with a known position.
+ */
+void test_is_shown() {
+    TEST_ASSERT_TRUE(is_shown(make_flight("AIR", 1.0, 1.0, false)));
+    TEST_ASSERT_FALSE(is_shown(make_flight("GROUND", 1.0, 1.0, true)));
+    TEST_ASSERT_FALSE(is_shown(make_flight("NOLAT", NAN, 1.0, false)));
+    TEST_ASSERT_FALSE(is_shown(make_flight("NOLON", 1.0, NAN, false)));
+}
+
+/**
  * @brief Test runner entry point.
  *
  * @return The number of failed tests (0 means every test passed).
@@ -115,5 +125,6 @@ int main() {
     RUN_TEST(test_drops_unknown_positions);
     RUN_TEST(test_empty_list);
     RUN_TEST(test_flight_position);
+    RUN_TEST(test_is_shown);
     return UNITY_END();
 }

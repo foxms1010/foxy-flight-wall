@@ -34,7 +34,8 @@ FlightSource* s_source = nullptr;    ///< Source in use since app_setup().
 
 Flight s_flights[app_cfg::kMaxFlights];  ///< Airborne flights, closest first. Fixed block, no heap.
 size_t s_flight_count = 0;               ///< Valid entries in s_flights.
-GeoPoint s_observer{};                   ///< Where distances are measured from.
+GeoPoint s_observer_setting = demo::kObserver;  ///< Viewer position chosen with app_set_observer().
+GeoPoint s_observer{};                   ///< Where distances are measured from, fixed at app_setup().
 Carousel s_carousel{};                   ///< Which flight is showing, and since when.
 IntervalTimer s_poll_timer{};            ///< When to ask the source for fresh data.
 FlightCardHandles s_card{};              ///< The on-screen card.
@@ -114,6 +115,13 @@ void apply_source_result() {
 }  // namespace
 
 /**
+ * @brief Chooses the viewer position. See app.h.
+ */
+void app_set_observer(GeoPoint observer) {
+    s_observer_setting = observer;
+}
+
+/**
  * @brief Chooses the flight source. See app.h.
  */
 void app_use_flight_source(FlightSource* source) {
@@ -137,7 +145,7 @@ bool app_setup() {
     }
 
     s_source = (s_override != nullptr) ? s_override : &s_demo;
-    s_observer = demo::kObserver;  // the demo viewer; a live setup will read secrets.h instead
+    s_observer = s_observer_setting;  // the demo viewer unless the platform set a real one
     s_flight_count = 0;
     const uint32_t now = hal_get_tick_ms();
     carousel_reset(s_carousel, 0, app_cfg::kCardIntervalMs, now);

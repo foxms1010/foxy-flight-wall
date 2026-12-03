@@ -56,7 +56,8 @@ void setUp() {
 void tearDown() {
     lv_deinit();
     fake_hal_reset();
-    app_use_flight_source(nullptr);  // back to the demo source for the next test
+    app_use_flight_source(nullptr);        // back to the demo source for the next test
+    app_set_observer(demo::kObserver);     // and the demo viewer position
 }
 
 /**
@@ -163,6 +164,22 @@ static Flight make_flight(const char* callsign, const char* icao24, double north
     f.velocity_mps = 200.0f;
     f.heading_deg = 90.0f;
     f.on_ground = false;
+    return f;
+}
+
+/**
+ * @brief Builds an airborne flight at an exact position.
+ *
+ * @param callsign  Name to find it by on screen.
+ * @param icao24    Unique ID.
+ * @param lat       Latitude, degrees.
+ * @param lon       Longitude, degrees.
+ * @return The flight.
+ */
+static Flight make_flight_at(const char* callsign, const char* icao24, double lat, double lon) {
+    Flight f = make_flight(callsign, icao24, 0.0);
+    f.latitude_deg = lat;
+    f.longitude_deg = lon;
     return f;
 }
 
@@ -374,6 +391,25 @@ void test_empty_update_shows_no_flights() {
 }
 
 /**
+ * @brief The viewer position decides which aircraft is closest.
+ *
+ * Two aircraft sit 0.01 and 0.02 degrees north of a viewer at (10, 10). From there "NEAR" is
+ * closest. Measured from the demo viewer in Atlanta (which is north-west of both), "FAR" would
+ * be closest instead, so this fails if the app ignores app_set_observer().
+ */
+void test_observer_decides_closest() {
+    ScriptedSource source;
+    const Flight list[] = {make_flight_at("FAR", "000002", 10.02, 10.0), make_flight_at("NEAR", "000001", 10.01, 10.0)};
+    source.queue(FetchStatus::kUpdated, list, 2);
+    app_use_flight_source(&source);
+    app_set_observer(GeoPoint{10.0, 10.0});
+
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_TRUE(screen_shows("NEAR"));
+}
+
+/**
  * @brief Test runner entry point. Each RUN_TEST call is wrapped in setUp() and tearDown().
  *
  * @return The number of failed tests (0 means every test passed).
@@ -394,5 +430,6 @@ int main() {
     RUN_TEST(test_update_keeps_current_aircraft);
     RUN_TEST(test_failed_refresh_keeps_list);
     RUN_TEST(test_empty_update_shows_no_flights);
+    RUN_TEST(test_observer_decides_closest);
     return UNITY_END();
 }

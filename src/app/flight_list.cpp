@@ -18,6 +18,14 @@ GeoPoint flight_position(const Flight& flight) {
 }
 
 /**
+ * @brief The rule for which aircraft get a card. See flight_list.h.
+ */
+bool is_shown(const Flight& flight) {
+    const bool has_position = !std::isnan(flight.latitude_deg) && !std::isnan(flight.longitude_deg);
+    return !flight.on_ground && has_position;
+}
+
+/**
  * @brief Filters to airborne flights with a position, then sorts by distance. See flight_list.h.
  *
  * Two passes: first compact the keepers to the front (like std::remove_if), then sort just
@@ -27,10 +35,8 @@ GeoPoint flight_position(const Flight& flight) {
 size_t select_airborne_by_distance(Flight* flights, size_t count, GeoPoint observer) {
     size_t kept = 0;
     for (size_t i = 0; i < count; ++i) {
-        const Flight& f = flights[i];
-        const bool has_position = !std::isnan(f.latitude_deg) && !std::isnan(f.longitude_deg);
-        if (!f.on_ground && has_position) {
-            flights[kept] = f;  // safe when kept == i: copying onto itself
+        if (is_shown(flights[i])) {
+            flights[kept] = flights[i];  // safe when kept == i: copying onto itself
             ++kept;
         }
     }
