@@ -171,6 +171,23 @@ void test_try_parse_reads_fixture() {
 }
 
 /**
+ * @brief Parsed flights start with no route, even if the output array held old data.
+ *
+ * The array is filled with 0xFF first, so a field the parser forgets to reset reads as "true"
+ * or garbage text instead of passing by luck on zeroed memory.
+ */
+void test_parsed_flights_have_no_route() {
+    memset(g_flights, 0xFF, sizeof(g_flights));
+
+    TEST_ASSERT_TRUE(parse_opensky_states(g_json, g_json_len, g_flights, kMaxFlights) > 0);
+
+    TEST_ASSERT_FALSE(g_flights[0].route.known);
+    TEST_ASSERT_EQUAL_STRING("", g_flights[0].route.airline);
+    TEST_ASSERT_EQUAL_STRING("", g_flights[0].route.origin_iata);
+    TEST_ASSERT_EQUAL_STRING("", g_flights[0].route.destination_city);
+}
+
+/**
  * @brief Test runner entry point. Each RUN_TEST call is wrapped in setUp() and tearDown().
  *
  * @return The number of failed tests (0 means every test passed).
@@ -186,5 +203,6 @@ int main() {
     RUN_TEST(test_skips_malformed_entries);
     RUN_TEST(test_try_parse_distinguishes_malformed_from_empty);
     RUN_TEST(test_try_parse_reads_fixture);
+    RUN_TEST(test_parsed_flights_have_no_route);
     return UNITY_END();
 }

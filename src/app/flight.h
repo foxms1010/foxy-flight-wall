@@ -26,7 +26,31 @@ constexpr size_t kCallsignSize = 8 + 1;
 /** Country the aircraft is registered in, e.g. "United States". Longer names are cut short. */
 constexpr size_t kOriginCountrySize = 31 + 1;
 
+/** Airline name, e.g. "Delta Air Lines". Longer names are cut short. */
+constexpr size_t kAirlineSize = 24 + 1;
+
+/** IATA airport code, e.g. "ATL": always 3 letters. */
+constexpr size_t kIataSize = 3 + 1;
+
+/** City an airport serves, e.g. "Atlanta". Longer names are cut short. */
+constexpr size_t kCitySize = 20 + 1;
+
 }  // namespace flight_limits
+
+/**
+ * @brief Where a flight is going and who operates it, looked up by callsign.
+ *
+ * Not part of the ADS-B broadcast: it comes from a separate route database (adsbdb), so it is
+ * often missing, and any text field may be empty.
+ */
+struct FlightRoute {
+    bool known;                                       ///< True if a route record was found.
+    char airline[flight_limits::kAirlineSize];        ///< Operating airline; "" if not listed.
+    char origin_iata[flight_limits::kIataSize];       ///< Departure airport code; "" if unknown.
+    char origin_city[flight_limits::kCitySize];       ///< Departure city; "" if unknown.
+    char destination_iata[flight_limits::kIataSize];  ///< Arrival airport code; "" if unknown.
+    char destination_city[flight_limits::kCitySize];  ///< Arrival city; "" if unknown.
+};
 
 /**
  * @brief An aircraft's identity, position and motion at one moment.
@@ -44,4 +68,5 @@ struct Flight {
     float velocity_mps;     ///< Ground speed, metres per second. NaN if unknown.
     float heading_deg;      ///< True track, degrees clockwise from north. NaN if unknown.
     bool on_ground;         ///< True if the aircraft reports being on the ground.
+    FlightRoute route;      ///< Airline and route, filled in separately. route.known is false until then.
 };

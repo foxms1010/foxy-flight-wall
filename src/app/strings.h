@@ -44,6 +44,9 @@ constexpr const char* kDistanceUnknown = "-- km away";
 /** Shown instead of a callsign when the aircraft didn't send one. */
 constexpr const char* kNoCallsign = "(no callsign)";
 
+/** Route line. The two `%s` are the departure and arrival airport codes, e.g. "BOS > ATL". */
+constexpr const char* kRouteFmt = "%s > %s";
+
 /** Which card of how many, e.g. "2 / 23". Both `%u` are 1-based counts. */
 constexpr const char* kCardPositionFmt = "%u / %u";
 

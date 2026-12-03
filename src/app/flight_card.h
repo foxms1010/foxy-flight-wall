@@ -30,6 +30,8 @@ constexpr double kKnotsPerMps = 1.943844;  ///< Aviation speeds are in knots.
 struct FlightCardHandles {
     lv_obj_t* root;      ///< Full-size container. Tap target: the app listens for clicks on it.
     lv_obj_t* callsign;  ///< Callsign, the card's title.
+    lv_obj_t* airline;   ///< Airline name; blank when unknown.
+    lv_obj_t* route;     ///< "BOS > ATL"; blank when unknown.
     lv_obj_t* country;   ///< Country of registration.
     lv_obj_t* altitude;  ///< Altitude in feet.
     lv_obj_t* speed;     ///< Ground speed in knots.
@@ -52,7 +54,8 @@ FlightCardHandles flight_card_create(lv_obj_t* parent);
  * @brief Fills the card with one aircraft.
  *
  * Converts altitude to feet and speed to knots, rounds to whole numbers, and shows "--" for
- * values the aircraft didn't report.
+ * values the aircraft didn't report. The airline and route lines are blank until the flight's
+ * route is known (flight.route.known).
  *
  * @param card         Card from flight_card_create().
  * @param flight       Aircraft to show.

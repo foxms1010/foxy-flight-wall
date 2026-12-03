@@ -77,7 +77,7 @@ void tearDown() {
  */
 void test_create_builds_all_widgets() {
     TEST_ASSERT_NOT_NULL(g_card.root);
-    lv_obj_t* labels[] = {g_card.callsign, g_card.country, g_card.altitude, g_card.speed,
+    lv_obj_t* labels[] = {g_card.callsign, g_card.airline, g_card.route, g_card.country, g_card.altitude, g_card.speed,
                           g_card.heading, g_card.distance, g_card.position, g_card.hint};
     for (lv_obj_t* label : labels) {
         TEST_ASSERT_NOT_NULL(label);
@@ -161,6 +161,69 @@ void test_show_empty() {
     assert_label(g_card.altitude, "");
     assert_label(g_card.position, "");
     assert_label(g_card.hint, "");
+    assert_label(g_card.airline, "");
+    assert_label(g_card.route, "");
+}
+
+/**
+ * @brief A known route shows the airline name and "origin > destination" airport codes.
+ */
+void test_show_airline_and_route() {
+    TEST_ASSERT_NOT_NULL(g_card.root);
+    Flight f = sample_flight();
+    f.route.known = true;
+    strncpy(f.route.airline, "Delta Air Lines", sizeof(f.route.airline) - 1);
+    strncpy(f.route.origin_iata, "BOS", sizeof(f.route.origin_iata) - 1);
+    strncpy(f.route.destination_iata, "ATL", sizeof(f.route.destination_iata) - 1);
+
+    flight_card_show(g_card, f, 12.3, 0, 23);
+
+    assert_label(g_card.airline, "Delta Air Lines");
+    char expected[kTextSize];
+    snprintf(expected, sizeof(expected), strings::kRouteFmt, "BOS", "ATL");
+    assert_label(g_card.route, expected);
+}
+
+/**
+ * @brief Without a route, the airline and route lines are blank (not "unknown" placeholders).
+ */
+void test_unknown_route_is_blank() {
+    TEST_ASSERT_NOT_NULL(g_card.root);
+    Flight f = sample_flight();  // route.known is false
+
+    flight_card_show(g_card, f, 12.3, 0, 23);
+
+    assert_label(g_card.airline, "");
+    assert_label(g_card.route, "");
+}
+
+/**
+ * @brief A route with only one airport known shows no route line rather than half of one.
+ */
+void test_half_a_route_is_blank() {
+    TEST_ASSERT_NOT_NULL(g_card.root);
+    Flight f = sample_flight();
+    f.route.known = true;
+    strncpy(f.route.origin_iata, "BOS", sizeof(f.route.origin_iata) - 1);  // no destination
+
+    flight_card_show(g_card, f, 12.3, 0, 23);
+
+    assert_label(g_card.route, "");
+}
+
+/**
+ * @brief Showing a flight without a route after one with a route clears the old lines.
+ */
+void test_route_does_not_linger_between_flights() {
+    TEST_ASSERT_NOT_NULL(g_card.root);
+    Flight with_route = sample_flight();
+    with_route.route.known = true;
+    strncpy(with_route.route.airline, "Delta Air Lines", sizeof(with_route.route.airline) - 1);
+    flight_card_show(g_card, with_route, 12.3, 0, 23);
+
+    flight_card_show(g_card, sample_flight(), 12.3, 1, 23);
+
+    assert_label(g_card.airline, "");
 }
 
 /**
@@ -176,5 +239,9 @@ int main() {
     RUN_TEST(test_show_distance_and_position);
     RUN_TEST(test_show_unknown_values);
     RUN_TEST(test_show_empty);
+    RUN_TEST(test_show_airline_and_route);
+    RUN_TEST(test_unknown_route_is_blank);
+    RUN_TEST(test_half_a_route_is_blank);
+    RUN_TEST(test_route_does_not_linger_between_flights);
     return UNITY_END();
 }

@@ -76,7 +76,7 @@ double number_or_nan(JsonVariantConst src) {
  * @brief Fills one Flight from one OpenSky state-vector array.
  *
  * @param state  The state-vector array; must have at least opensky_idx::kFieldCount entries.
- * @param out    Flight to fill. Every member is written.
+ * @param out    Flight to fill. Every member is written (the route is cleared).
  */
 void fill_flight(JsonArrayConst state, Flight& out) {
     copy_trimmed(out.icao24, sizeof(out.icao24), state[opensky_idx::kIcao24]);
@@ -88,6 +88,7 @@ void fill_flight(JsonArrayConst state, Flight& out) {
     out.velocity_mps = static_cast<float>(number_or_nan(state[opensky_idx::kVelocity]));
     out.heading_deg = static_cast<float>(number_or_nan(state[opensky_idx::kTrueTrack]));
     out.on_ground = state[opensky_idx::kOnGround].as<bool>();  // null reads as false
+    out.route = FlightRoute{};  // the route comes from a separate lookup; start with none
 }
 
 }  // namespace
