@@ -10,6 +10,8 @@
 #include <cstddef>  // size_t
 #include <cstdint>  // uint32_t
 
+class FlightSource;  // defined in flight_source.h; callers that provide one include that header
+
 /** App-wide settings: loop timing, card rotation, list size. */
 namespace app_cfg {
 
@@ -21,9 +23,16 @@ constexpr uint32_t kLoopSleepMs = 5;
 
 /**
  * How long each flight card stays up before the next one, in ms. A tap skips ahead sooner.
- * Separate from how often flight data is fetched, which will get its own setting.
+ * Separate from how often flight data is fetched (kPollIntervalMs).
  */
 constexpr uint32_t kCardIntervalMs = 3000;
+
+/**
+ * How often the app asks the flight source for fresh data, in ms. Independent of the card
+ * interval above. Live sources have rate limits (OpenSky counts requests), so keep this
+ * generous.
+ */
+constexpr uint32_t kPollIntervalMs = 30000;
 
 /**
  * Most aircraft the app keeps at once. Each Flight is under 100 bytes, so the whole list is
@@ -34,10 +43,22 @@ constexpr size_t kMaxFlights = 100;
 }  // namespace app_cfg
 
 /**
+ * @brief Chooses where flights come from. Call before app_setup().
+ *
+ * Without this call the app uses the built-in demo data. A platform with live data, or a test
+ * with a scripted source, passes its own.
+ *
+ * @param source  Source to use. Must stay alive for as long as the app runs. nullptr goes back
+ *                to the demo data.
+ */
+void app_use_flight_source(FlightSource* source);
+
+/**
  * @brief Starts LVGL, brings up the display and input through the HAL, and builds the UI.
  *
- * Loads the flight list (built-in demo data for now), keeps the aircraft in the air sorted
- * closest-first, and shows the closest one on a flight card. Call once, before app_loop().
+ * Asks the flight source for a first list, keeps the aircraft in the air sorted closest-first,
+ * and shows the closest one on a flight card. Refreshes the list every
+ * app_cfg::kPollIntervalMs after that. Call once, before app_loop().
  *
  * @post On true: LVGL reads time from hal_get_tick_ms() and the first flight card (or the
  *       "no flights" message) is on the display.
@@ -50,8 +71,9 @@ constexpr size_t kMaxFlights = 100;
 bool app_setup();
 
 /**
- * @brief Runs one pass of the main loop: rotates the card if its time is up, lets LVGL redraw
- *        and handle input (a tap on the card shows the next one), then sleeps.
+ * @brief Runs one pass of the main loop: asks the flight source for fresh data when it's time
+ *        and applies any result, rotates the card if its time is up, lets LVGL redraw and
+ *        handle input (a tap on the card shows the next one), then sleeps.
  *
  * Call repeatedly, forever, after app_setup() returned true.
  *

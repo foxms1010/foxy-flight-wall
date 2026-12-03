@@ -121,6 +121,40 @@ void test_survives_clock_wrap() {
 }
 
 /**
+ * @brief Replacing the list keeps the timer: the current card's remaining time carries over.
+ */
+void test_replace_keeps_timer() {
+    carousel_update(g_c, kStart + kInterval);  // -> card 1, timer restarts at kStart + kInterval
+    carousel_replace(g_c, 5, 2);
+
+    TEST_ASSERT_EQUAL_size_t(5, g_c.count);
+    TEST_ASSERT_EQUAL_size_t(2, g_c.index);
+    TEST_ASSERT_FALSE(carousel_update(g_c, kStart + 2 * kInterval - 1));  // old deadline still applies
+    TEST_ASSERT_TRUE(carousel_update(g_c, kStart + 2 * kInterval));
+    TEST_ASSERT_EQUAL_size_t(3, g_c.index);
+}
+
+/**
+ * @brief An index past the end of the new list is clamped to the last card.
+ */
+void test_replace_clamps_index() {
+    carousel_replace(g_c, 2, 7);
+
+    TEST_ASSERT_EQUAL_size_t(1, g_c.index);
+}
+
+/**
+ * @brief An empty new list leaves index 0 and nothing to rotate to.
+ */
+void test_replace_with_empty_list() {
+    carousel_replace(g_c, 0, 3);
+
+    TEST_ASSERT_EQUAL_size_t(0, g_c.count);
+    TEST_ASSERT_EQUAL_size_t(0, g_c.index);
+    TEST_ASSERT_FALSE(carousel_update(g_c, kStart + 10 * kInterval));
+}
+
+/**
  * @brief Test runner entry point.
  *
  * @return The number of failed tests (0 means every test passed).
@@ -136,5 +170,8 @@ int main() {
     RUN_TEST(test_tap_restarts_timer);
     RUN_TEST(test_single_or_empty_never_advances);
     RUN_TEST(test_survives_clock_wrap);
+    RUN_TEST(test_replace_keeps_timer);
+    RUN_TEST(test_replace_clamps_index);
+    RUN_TEST(test_replace_with_empty_list);
     return UNITY_END();
 }

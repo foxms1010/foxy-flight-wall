@@ -12,14 +12,17 @@
 #include <lvgl.h>
 #include <unity.h>
 
-#include <cstdint>  // uint32_t
-#include <cstring>  // strcmp
+#include <algorithm>  // std::min
+#include <cstdint>    // uint32_t
+#include <cstring>    // strcmp, strncpy
 
 #include "app/app.h"
 #include "app/demo_flights.h"
 #include "app/flight.h"
 #include "app/flight_list.h"
+#include "app/flight_source.h"
 #include "app/opensky_parser.h"
+#include "app/strings.h"
 #include "platform/fake/hal_fake.h"
 #include "platform/fake/platform_config.h"
 
@@ -53,6 +56,7 @@ void setUp() {
 void tearDown() {
     lv_deinit();
     fake_hal_reset();
+    app_use_flight_source(nullptr);  // back to the demo source for the next test
 }
 
 /**
@@ -94,6 +98,77 @@ static bool has_label_text(lv_obj_t* obj, const char* text) {
  */
 static bool showing_flight(size_t index) {
     return has_label_text(lv_screen_active(), g_expected[index].callsign);
+}
+
+/**
+ * @brief A FlightSource whose answers the test controls: it counts refresh requests and
+ *        returns whatever result was queued.
+ */
+class ScriptedSource : public FlightSource {
+public:
+    int request_count = 0;  ///< Times request_refresh() was called.
+
+    /**
+     * @brief Queues the next poll() result.
+     *
+     * @param status        What poll() reports, once.
+     * @param flights       Flights delivered when @p status is kUpdated.
+     * @param flight_count  Number of entries in @p flights.
+     */
+    void queue(FetchStatus status, const Flight* flights = nullptr, size_t flight_count = 0) {
+        next_status_ = status;
+        count_ = std::min(flight_count, app_cfg::kMaxFlights);
+        for (size_t i = 0; i < count_; ++i) {
+            flights_[i] = flights[i];
+        }
+    }
+
+    void request_refresh() override { ++request_count; }
+
+    FetchStatus poll(Flight* out, size_t max_flights, size_t* count) override {
+        const FetchStatus status = next_status_;
+        next_status_ = FetchStatus::kNothingNew;  // each result is reported once
+        if (status == FetchStatus::kUpdated) {
+            *count = std::min(count_, max_flights);
+            for (size_t i = 0; i < *count; ++i) {
+                out[i] = flights_[i];
+            }
+        }
+        return status;
+    }
+
+private:
+    FetchStatus next_status_ = FetchStatus::kNothingNew;
+    Flight flights_[app_cfg::kMaxFlights] = {};
+    size_t count_ = 0;
+};
+
+/**
+ * @brief Builds an airborne flight a given number of degrees north of the demo viewer.
+ *
+ * Bigger offsets are farther away, so offsets decide the closest-first order.
+ *
+ * @param callsign      Name to find it by on screen.
+ * @param icao24        Unique ID; the app uses it to follow one aircraft across refreshes.
+ * @param north_offset  Degrees of latitude north of demo::kObserver.
+ * @return The flight.
+ */
+static Flight make_flight(const char* callsign, const char* icao24, double north_offset) {
+    Flight f{};
+    strncpy(f.callsign, callsign, sizeof(f.callsign) - 1);
+    strncpy(f.icao24, icao24, sizeof(f.icao24) - 1);
+    f.latitude_deg = demo::kObserver.lat_deg + north_offset;
+    f.longitude_deg = demo::kObserver.lon_deg;
+    f.baro_altitude_m = 3000.0f;
+    f.velocity_mps = 200.0f;
+    f.heading_deg = 90.0f;
+    f.on_ground = false;
+    return f;
+}
+
+/** True if some label on the screen shows exactly @p text. */
+static bool screen_shows(const char* text) {
+    return has_label_text(lv_screen_active(), text);
 }
 
 /**
@@ -192,6 +267,113 @@ void test_tap_shows_next_flight() {
 }
 
 /**
+ * @brief Setup asks the source for data right away, and shows what comes back.
+ */
+void test_setup_requests_first_refresh() {
+    ScriptedSource source;
+    const Flight list[] = {make_flight("FIRST", "000001", 0.01)};
+    source.queue(FetchStatus::kUpdated, list, 1);
+    app_use_flight_source(&source);
+
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_EQUAL_INT(1, source.request_count);
+    TEST_ASSERT_TRUE(screen_shows("FIRST"));
+}
+
+/**
+ * @brief The source is asked again every kPollIntervalMs, and not before.
+ */
+void test_refresh_repeats_each_poll_interval() {
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());  // fake clock is at 0
+
+    fake_hal_set_tick_ms(app_cfg::kPollIntervalMs - 1);
+    app_loop();
+    TEST_ASSERT_EQUAL_INT(1, source.request_count);
+
+    fake_hal_set_tick_ms(app_cfg::kPollIntervalMs);
+    app_loop();
+    TEST_ASSERT_EQUAL_INT(2, source.request_count);
+}
+
+/**
+ * @brief A fresh list replaces the old one on screen.
+ */
+void test_update_replaces_flights() {
+    ScriptedSource source;
+    const Flight first[] = {make_flight("OLD1", "000001", 0.01)};
+    source.queue(FetchStatus::kUpdated, first, 1);
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+    TEST_ASSERT_TRUE(screen_shows("OLD1"));
+
+    const Flight second[] = {make_flight("NEW1", "000002", 0.01)};
+    source.queue(FetchStatus::kUpdated, second, 1);
+    app_loop();
+
+    TEST_ASSERT_TRUE(screen_shows("NEW1"));
+}
+
+/**
+ * @brief A refresh keeps showing the same aircraft even if it moved in the closest-first order,
+ *        so the card doesn't jump every poll.
+ */
+void test_update_keeps_current_aircraft() {
+    ScriptedSource source;
+    const Flight first[] = {make_flight("AAA", "000001", 0.01), make_flight("BBB", "000002", 0.02),
+                            make_flight("CCC", "000003", 0.03)};
+    source.queue(FetchStatus::kUpdated, first, 3);
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    fake_hal_set_tick_ms(app_cfg::kCardIntervalMs);
+    app_loop();  // rotate to the second card
+    TEST_ASSERT_TRUE(screen_shows("BBB"));
+
+    // New data: BBB is now the farthest, so it moves from position 2 to 3 in the sorted list.
+    const Flight second[] = {make_flight("AAA", "000001", 0.01), make_flight("BBB", "000002", 0.05),
+                             make_flight("CCC", "000003", 0.005)};
+    source.queue(FetchStatus::kUpdated, second, 3);
+    app_loop();
+
+    TEST_ASSERT_TRUE(screen_shows("BBB"));
+}
+
+/**
+ * @brief A failed refresh keeps the list that was already showing.
+ */
+void test_failed_refresh_keeps_list() {
+    ScriptedSource source;
+    const Flight first[] = {make_flight("KEEP", "000001", 0.01)};
+    source.queue(FetchStatus::kUpdated, first, 1);
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    source.queue(FetchStatus::kFailed);
+    app_loop();
+
+    TEST_ASSERT_TRUE(screen_shows("KEEP"));
+}
+
+/**
+ * @brief A refresh with no aircraft in the air shows the "no flights" message.
+ */
+void test_empty_update_shows_no_flights() {
+    ScriptedSource source;
+    const Flight first[] = {make_flight("GONE", "000001", 0.01)};
+    source.queue(FetchStatus::kUpdated, first, 1);
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    source.queue(FetchStatus::kUpdated);  // updated, but empty
+    app_loop();
+
+    TEST_ASSERT_TRUE(screen_shows(strings::kNoFlights));
+}
+
+/**
  * @brief Test runner entry point. Each RUN_TEST call is wrapped in setUp() and tearDown().
  *
  * @return The number of failed tests (0 means every test passed).
@@ -206,5 +388,11 @@ int main() {
     RUN_TEST(test_loop_sleeps_for_loop_period);
     RUN_TEST(test_card_rotates_after_interval);
     RUN_TEST(test_tap_shows_next_flight);
+    RUN_TEST(test_setup_requests_first_refresh);
+    RUN_TEST(test_refresh_repeats_each_poll_interval);
+    RUN_TEST(test_update_replaces_flights);
+    RUN_TEST(test_update_keeps_current_aircraft);
+    RUN_TEST(test_failed_refresh_keeps_list);
+    RUN_TEST(test_empty_update_shows_no_flights);
     return UNITY_END();
 }

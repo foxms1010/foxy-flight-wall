@@ -56,3 +56,16 @@ bool carousel_update(Carousel& c, uint32_t now_ms);
  * @return True if the index changed (false with fewer than two cards).
  */
 bool carousel_next(Carousel& c, uint32_t now_ms);
+
+/**
+ * @brief Swaps in a new list of cards without restarting the timer.
+ *
+ * Used when fresh data arrives: the card on screen keeps its remaining time, instead of the
+ * display jumping or the interval starting over. The caller picks which card to show in the
+ * new list (for example the same aircraft, which may have moved in the ordering).
+ *
+ * @param c          Carousel to update.
+ * @param new_count  Number of cards in the new list.
+ * @param new_index  Card to show. Clamped to the last card; 0 if @p new_count is 0.
+ */
+void carousel_replace(Carousel& c, size_t new_count, size_t new_index);

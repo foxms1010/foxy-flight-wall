@@ -61,3 +61,18 @@ bool carousel_next(Carousel& c, uint32_t now_ms) {
     advance(c, now_ms);
     return true;
 }
+
+/**
+ * @brief Swaps in a new list, keeping the timer. See carousel.h.
+ *
+ * last_change_ms is deliberately left alone: the card on screen keeps the time it has already
+ * been up, so a data refresh neither cuts it short nor makes it last longer.
+ */
+void carousel_replace(Carousel& c, size_t new_count, size_t new_index) {
+    c.count = new_count;
+    if (new_count == 0) {
+        c.index = 0;
+    } else {
+        c.index = (new_index < new_count) ? new_index : new_count - 1;  // clamp to the last card
+    }
+}
