@@ -12,8 +12,11 @@
  */
 #include <Arduino.h>  // Serial, delay()
 
+#include "app/adsbdb_client.h"
 #include "app/app.h"
+#include "app/flight_enricher.h"
 #include "app/opensky_fetcher.h"
+#include "app/route_cache.h"
 #include "platform/cyd/background_flight_source.h"
 #include "platform/cyd/cyd_http_client.h"
 #include "platform/cyd/platform_config.h"
@@ -36,7 +39,11 @@ CydHttpClient s_http(secrets::kWifiSsid, secrets::kWifiPassword);
 OpenSkyFetcher s_fetcher(s_http, OpenSkyConfig{secrets::kOpenSkyClientId, secrets::kOpenSkyClientSecret,
                                               GeoPoint{secrets::kObserverLatDeg, secrets::kObserverLonDeg},
                                               app_cfg::kSearchRadiusKm});
-BackgroundFlightSource s_source(s_fetcher);
+AdsbdbClient s_adsbdb(s_http);  // same HTTPS client: only the fetch task uses it, one request at a time
+RouteCache s_route_cache(app_cfg::kRouteCacheTtlMs);
+FlightEnricher s_enricher(s_adsbdb, s_route_cache, app_cfg::kRouteLookupsPerRefresh,
+                          GeoPoint{secrets::kObserverLatDeg, secrets::kObserverLonDeg});
+BackgroundFlightSource s_source(s_fetcher, s_enricher);
 
 /**
  * @brief Prints a message to the serial monitor and stops, for startup failures.

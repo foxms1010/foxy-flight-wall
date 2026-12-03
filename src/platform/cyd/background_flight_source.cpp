@@ -15,9 +15,10 @@
 #include "platform/cyd/platform_config.h"
 
 /**
- * @brief Stores the fetcher. The task isn't created until start().
+ * @brief Stores the fetcher and enricher. The task isn't created until start().
  */
-BackgroundFlightSource::BackgroundFlightSource(OpenSkyFetcher& fetcher) : fetcher_(fetcher) {}
+BackgroundFlightSource::BackgroundFlightSource(OpenSkyFetcher& fetcher, FlightEnricher& enricher)
+    : fetcher_(fetcher), enricher_(enricher) {}
 
 /**
  * @brief Creates the fetch task on the core and priority chosen in platform_config.h.
@@ -81,19 +82,33 @@ void BackgroundFlightSource::run() {
 
         size_t count = 0;
         if (fetcher_.fetch(millis(), flights_, app_cfg::kMaxFlights, &count)) {
+            // Add the routes we already remember. Instant, so the list can be shown right away.
+            enricher_.apply_cached(flights_, count, millis());
             count_ = count;
+
             // Aircraft on the ground (or without a position) are in range but get no card, so
-            // report both numbers: the card count is the second one.
+            // report both numbers: the card count is the second one. Also how many have routes.
             size_t shown = 0;
+            size_t with_route = 0;
             for (size_t i = 0; i < count; ++i) {
                 if (is_shown(flights_[i])) {
                     ++shown;
+                    if (flights_[i].route.known) {
+                        ++with_route;
+                    }
                 }
             }
-            Serial.printf("OpenSky: %u aircraft in range, %u in the air (free heap %u bytes)\n",
+            Serial.printf("OpenSky: %u aircraft in range, %u in the air, %u with routes (free heap %u bytes)\n",
                           static_cast<unsigned>(count), static_cast<unsigned>(shown),
-                          static_cast<unsigned>(ESP.getFreeHeap()));
+                          static_cast<unsigned>(with_route), static_cast<unsigned>(ESP.getFreeHeap()));
             refresh_.finish(FetchStatus::kUpdated);  // publishes flights_ and count_ to poll()
+
+            // Now, with the cards already on screen, spend the slow time looking up routes for
+            // new callsigns. They appear on the next refresh. This only READS flights_: the UI
+            // thread may be copying it out right now, and nothing writes it until the next
+            // fetch, which this same task starts only after this returns.
+            enricher_.fill_cache(flights_, count, millis());
+            Serial.printf("Routes: lookups finished (free heap %u bytes)\n", static_cast<unsigned>(ESP.getFreeHeap()));
         } else {
             Serial.printf("OpenSky: fetch failed (free heap %u bytes)\n", static_cast<unsigned>(ESP.getFreeHeap()));
             refresh_.finish(FetchStatus::kFailed);

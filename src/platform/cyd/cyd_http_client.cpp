@@ -198,54 +198,106 @@ bool CydHttpClient::ensure_network() {
 }
 
 /**
- * @brief Sends one request and reads the whole response into @p body. See http_client.h.
+ * @brief Closes the TLS connection, so the next request starts a fresh one.
+ *
+ * Used after a failure, and before a retry, so a half-broken connection is never reused.
  */
-bool CydHttpClient::send(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response) {
-    if (!ensure_network()) {
-        return false;
-    }
+void CydHttpClient::drop_connection() {
+    tls_.stop();
+    http_.end();
+}
 
-    HTTPClient http;
-    if (!http.begin(tls_, request.url)) {
+/**
+ * @brief Makes one try at a request on the current (possibly already open) connection.
+ *
+ * @param request           What to send.
+ * @param body              Receives the response body.
+ * @param body_cap          Size of @p body.
+ * @param response          Receives the status and body length on success.
+ * @param transport_failed  Set to true if the request itself failed (no response was received),
+ *                          false if a response arrived, whatever its status.
+ * @return True if a complete response was received.
+ */
+bool CydHttpClient::attempt(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response,
+                            bool* transport_failed) {
+    *transport_failed = true;
+    const uint32_t started_ms = millis();  // for the timing line below
+    const char* method_name = (request.method == HttpMethod::kPostForm) ? "POST" : "GET";
+
+    // begin() on a persistent HTTPClient: if the host differs from the last request, the library
+    // closes the old connection itself; if it is the same and still open, the next call reuses it.
+    if (!http_.begin(tls_, request.url)) {
         Serial.println("HTTP: bad URL");
         return false;
     }
-    http.setConnectTimeout(platform_cfg::kHttpTimeoutMs);
-    http.setTimeout(platform_cfg::kHttpTimeoutMs);
-    http.setReuse(false);  // one request per connection: simplest, and the server may close anyway
-    http.setUserAgent(platform_cfg::kHttpUserAgent);
+    http_.setConnectTimeout(platform_cfg::kHttpTimeoutMs);
+    http_.setTimeout(platform_cfg::kHttpTimeoutMs);
+    http_.setReuse(true);  // keep-alive: leave the connection open for the next request
+    http_.setUserAgent(platform_cfg::kHttpUserAgent);
     if (request.bearer_token != nullptr) {
-        http.addHeader("Authorization", String("Bearer ") + request.bearer_token);
+        http_.addHeader("Authorization", String("Bearer ") + request.bearer_token);
     }
 
     int status;
     if (request.method == HttpMethod::kPostForm) {
-        http.addHeader("Content-Type", "application/x-www-form-urlencoded");
+        http_.addHeader("Content-Type", "application/x-www-form-urlencoded");
         const char* form = (request.form_body != nullptr) ? request.form_body : "";
-        status = http.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(form)), strlen(form));
+        status = http_.POST(reinterpret_cast<uint8_t*>(const_cast<char*>(form)), strlen(form));
     } else {
-        status = http.GET();
+        status = http_.GET();
     }
 
     if (status <= 0) {
         // Not an HTTP status: the request itself failed (DNS, TCP, TLS, timeout).
         char tls_error[kTlsErrorTextSize] = "";
         tls_.lastError(tls_error, sizeof(tls_error));
-        Serial.printf("HTTP: request failed: %s %s\n", HTTPClient::errorToString(status).c_str(), tls_error);
-        http.end();
+        Serial.printf("HTTP: %s failed after %u ms: %s %s\n", method_name,
+                      static_cast<unsigned>(millis() - started_ms), HTTPClient::errorToString(status).c_str(),
+                      tls_error);
+        drop_connection();
         return false;
     }
 
     BufferStream stream(body, body_cap);
-    const int written = http.writeToStream(&stream);  // decodes chunked bodies too
-    http.end();
+    const int written = http_.writeToStream(&stream);  // decodes chunked bodies too
     if (written < 0) {
         Serial.printf("HTTP: reading the response failed: %s\n", HTTPClient::errorToString(written).c_str());
+        drop_connection();
         return false;
     }
+    http_.end();  // clears this request's headers; keeps the connection open if the server allows it
 
+    // Timing only: the URL is not printed, because it can contain your coordinates.
+    Serial.printf("HTTP: %s -> %d in %u ms (%u bytes)\n", method_name, status,
+                  static_cast<unsigned>(millis() - started_ms), static_cast<unsigned>(stream.length()));
     response->status = status;
     response->body_len = stream.length();
     response->truncated = stream.truncated();
+    *transport_failed = false;
     return true;
+}
+
+/**
+ * @brief Sends one request and reads the whole response into @p body. See http_client.h.
+ *
+ * If a connection was already open and the request fails at the transport level, the server
+ * probably dropped it while it sat idle. That is retried once on a fresh connection, so an
+ * idle timeout doesn't turn into a failed lookup.
+ */
+bool CydHttpClient::send(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response) {
+    if (!ensure_network()) {
+        return false;
+    }
+
+    const bool had_open_connection = http_.connected();
+    bool transport_failed = false;
+    if (attempt(request, body, body_cap, response, &transport_failed)) {
+        return true;
+    }
+    if (had_open_connection && transport_failed) {
+        Serial.println("HTTP: stale connection, retrying on a fresh one");
+        drop_connection();
+        return attempt(request, body, body_cap, response, &transport_failed);
+    }
+    return false;
 }

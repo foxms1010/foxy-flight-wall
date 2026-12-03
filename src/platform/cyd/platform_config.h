@@ -145,8 +145,17 @@ constexpr const char* kHttpUserAgent = "cyd-flight-wall";
  */
 constexpr uint32_t kFetchTaskStackBytes = 16 * 1024;
 
-/** FreeRTOS priority of the fetch task. Low, so the UI loop always wins. */
-constexpr uint8_t kFetchTaskPriority = 1;
+/**
+ * FreeRTOS priority of the fetch task. 0 is the same as the idle task's priority, on purpose.
+ *
+ * A TLS handshake keeps the CPU busy for seconds (certificate signatures are checked in
+ * software). At any priority above 0 the idle task on that core never gets to run meanwhile,
+ * and the ESP32's task watchdog, which needs the idle task to run at least every 5 seconds,
+ * reboots the board. At priority 0 the two take turns, so the watchdog is fed. The Wi-Fi
+ * and network tasks have higher priorities, so they still win over this one, and the UI runs
+ * on the other core.
+ */
+constexpr uint8_t kFetchTaskPriority = 0;
 
 /**
  * CPU core for the fetch task. The Arduino loop (and so the UI) runs on core 1; the Wi-Fi
