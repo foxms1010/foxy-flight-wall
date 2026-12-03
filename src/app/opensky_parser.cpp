@@ -93,14 +93,18 @@ void fill_flight(JsonArrayConst state, Flight& out) {
 }  // namespace
 
 /**
- * @brief Parses an OpenSky states response into a caller-provided array. See opensky_parser.h.
+ * @brief Parses an OpenSky states response, reporting whether the JSON was valid.
  *
  * Uses an ArduinoJson filter so only the "states" array is kept in memory; the rest of the
- * response ("time") is skipped while parsing.
+ * response ("time") is skipped while parsing. See opensky_parser.h.
  */
-size_t parse_opensky_states(const char* json, size_t len, Flight* out, size_t max_flights) {
-    if (json == nullptr || out == nullptr || max_flights == 0) {
-        return 0;
+bool try_parse_opensky_states(const char* json, size_t len, Flight* out, size_t max_flights, size_t* count) {
+    if (json == nullptr || out == nullptr || count == nullptr) {
+        return false;
+    }
+    *count = 0;
+    if (max_flights == 0) {
+        return true;  // nothing to write, and nothing wrong with the request
     }
 
     JsonDocument filter;
@@ -110,21 +114,33 @@ size_t parse_opensky_states(const char* json, size_t len, Flight* out, size_t ma
     const DeserializationError err =
         deserializeJson(doc, json, len, DeserializationOption::Filter(filter));
     if (err) {
-        return 0;  // malformed or truncated JSON, or out of memory
+        return false;  // malformed or truncated JSON, or out of memory
     }
 
     JsonArrayConst states = doc["states"];  // null JsonArray if "states" is null or missing
-    size_t count = 0;
+    size_t written = 0;
     for (JsonVariantConst entry : states) {  // iterating a null array does nothing
-        if (count == max_flights) {
+        if (written == max_flights) {
             break;
         }
         JsonArrayConst state = entry.as<JsonArrayConst>();
         if (state.isNull() || state.size() < opensky_idx::kFieldCount) {
             continue;  // not a state vector; skip it rather than fail the whole response
         }
-        fill_flight(state, out[count]);
-        ++count;
+        fill_flight(state, out[written]);
+        ++written;
     }
+    *count = written;
+    return true;
+}
+
+/**
+ * @brief Parses an OpenSky states response into a caller-provided array. See opensky_parser.h.
+ *
+ * Thin wrapper over try_parse_opensky_states() that folds "invalid" into 0 flights.
+ */
+size_t parse_opensky_states(const char* json, size_t len, Flight* out, size_t max_flights) {
+    size_t count = 0;
+    try_parse_opensky_states(json, len, out, max_flights, &count);
     return count;
 }

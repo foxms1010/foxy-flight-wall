@@ -31,3 +31,21 @@
  *         `null` (OpenSky's answer when no aircraft are in the area), or if @p max_flights is 0.
  */
 size_t parse_opensky_states(const char* json, size_t len, Flight* out, size_t max_flights);
+
+/**
+ * @brief Like parse_opensky_states(), but tells a broken response apart from an empty one.
+ *
+ * Fetching code needs the difference: "no aircraft in the area" is a good answer, while
+ * truncated or garbled JSON is a failed fetch that should leave the old list on screen.
+ *
+ * @param json         Response body. Doesn't need to be null-terminated.
+ * @param len          Length of @p json in bytes.
+ * @param out          Array that receives the flights.
+ * @param max_flights  Capacity of @p out.
+ * @param count        Set to the number of flights written (0 when this returns false).
+ *
+ * @return True if the response was valid JSON, including `"states": null` (count 0). False if
+ *         it could not be parsed, or if @p json, @p out or @p count is null.
+ */
+bool try_parse_opensky_states(const char* json, size_t len, Flight* out, size_t max_flights, size_t* count);
+

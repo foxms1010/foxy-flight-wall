@@ -146,6 +146,31 @@ void test_skips_malformed_entries() {
 }
 
 /**
+ * @brief try_parse tells a broken response apart from an empty one.
+ */
+void test_try_parse_distinguishes_malformed_from_empty() {
+    const char kEmpty[] = R"({"time":1,"states":null})";
+    const char kBroken[] = R"({"time":1,"states":[["abc)";
+    size_t count = 99;
+
+    TEST_ASSERT_TRUE(try_parse_opensky_states(kEmpty, strlen(kEmpty), g_flights, kMaxFlights, &count));
+    TEST_ASSERT_EQUAL_size_t(0, count);
+
+    TEST_ASSERT_FALSE(try_parse_opensky_states(kBroken, strlen(kBroken), g_flights, kMaxFlights, &count));
+    TEST_ASSERT_EQUAL_size_t(0, count);
+}
+
+/**
+ * @brief try_parse reports success and the full count for the saved response.
+ */
+void test_try_parse_reads_fixture() {
+    size_t count = 0;
+
+    TEST_ASSERT_TRUE(try_parse_opensky_states(g_json, g_json_len, g_flights, kMaxFlights, &count));
+    TEST_ASSERT_EQUAL_size_t(kFixtureStateCount, count);
+}
+
+/**
  * @brief Test runner entry point. Each RUN_TEST call is wrapped in setUp() and tearDown().
  *
  * @return The number of failed tests (0 means every test passed).
@@ -159,5 +184,7 @@ int main() {
     RUN_TEST(test_null_states_gives_zero);
     RUN_TEST(test_malformed_json_gives_zero);
     RUN_TEST(test_skips_malformed_entries);
+    RUN_TEST(test_try_parse_distinguishes_malformed_from_empty);
+    RUN_TEST(test_try_parse_reads_fixture);
     return UNITY_END();
 }

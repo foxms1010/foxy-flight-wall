@@ -5,7 +5,7 @@
 .vscode/*
 !.vscode/extensions.json
 
-# Credentials: Wi-Fi password, OpenSky and AeroAPI keys. Commit secrets.example.h instead.
+# Credentials and personal data: Wi-Fi password, API keys, your location. Commit secrets.example.h instead.
 **/secrets.h
 
 # Build artifacts

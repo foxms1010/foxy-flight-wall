@@ -42,7 +42,8 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 |---|---|
 | `src/app/` | UI and flight logic shared by every target; `hal.h` declares the hardware interface |
 | `src/app/strings.h` | All user-visible text |
-| `src/app/` flight modules | `flight.h` (model), `opensky_parser`, `geo` (ported GeoUtils), `flight_list` (airborne, closest first), `carousel` (timed and tap-driven rotation), `flight_card` (screen), `demo_flights` (fixture compiled in until live fetching exists) |
+| `src/app/` flight modules | `flight.h` (model), `opensky_parser`, `geo` (ported GeoUtils), `flight_list` (airborne, closest first), `carousel` (timed and tap-driven rotation), `interval_timer` (poll cadence), `flight_card` (screen), `flight_source.h` (non-blocking `request_refresh()`/`poll()` interface) with `demo_flight_source` + `demo_flights` (fixture compiled in until live fetching exists), `http_client.h` (the one network interface; tests use `platform/fake/fake_http_client.h`), `opensky_fetcher` (OAuth + states query + radius filter over `HttpClient`; blocking, so run off the UI thread on the device) |
+| `src/platform/cyd/secrets.h` | **Gitignored.** Wi-Fi, OpenSky OAuth client and the viewer's location. Copy from the committed `secrets.example.h`. Only `src/platform/cyd/` may include it; values reach `src/app/` as config structs (e.g. `OpenSkyConfig`) |
 | `src/platform/sim/` | Desktop simulator: `main()`, HAL via SDL and `std::chrono` |
 | `src/platform/fake/` | HAL for tests: hand-driven clock, in-memory display, settable pointer; test controls in `hal_fake.h` |
 | `src/platform/cyd/` | Device firmware: `setup()`/`loop()`, HAL via LovyanGFX and Arduino |
