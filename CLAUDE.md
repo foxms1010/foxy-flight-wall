@@ -43,6 +43,7 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 | `src/app/` | UI and flight logic shared by every target; `hal.h` declares the hardware interface |
 | `src/app/strings.h` | All user-visible text |
 | `src/app/` flight modules | `flight.h` (model), `opensky_parser`, `geo` (ported GeoUtils), `flight_list` (airborne, closest first), `carousel` (timed and tap-driven rotation), `interval_timer` (poll cadence), `flight_card` (screen), `flight_source.h` (non-blocking `request_refresh()`/`poll()` interface) with `demo_flight_source` + `demo_flights` (fixture compiled in until live fetching exists), `http_client.h` (the one network interface; tests use `platform/fake/fake_http_client.h`), `opensky_fetcher` (OAuth + states query + radius filter over `HttpClient`; blocking, so run off the UI thread on the device) |
+| `src/platform/cyd/` live data | `cyd_http_client` (Wi-Fi + NTP clock + HTTPS verified against `root_certs.h`, ISRG Root X1; never insecure), `background_flight_source` (FreeRTOS task on core 0 around `OpenSkyFetcher`; coordinates with the UI through `src/app/async_refresh.h`), `main.cpp` (reads `secrets.h`, builds them as statics, calls `app_set_observer` and `app_use_flight_source`) |
 | `src/platform/cyd/secrets.h` | **Gitignored.** Wi-Fi, OpenSky OAuth client and the viewer's location. Copy from the committed `secrets.example.h`. Only `src/platform/cyd/` may include it; values reach `src/app/` as config structs (e.g. `OpenSkyConfig`) |
 | `src/platform/sim/` | Desktop simulator: `main()`, HAL via SDL and `std::chrono` |
 | `src/platform/fake/` | HAL for tests: hand-driven clock, in-memory display, settable pointer; test controls in `hal_fake.h` |
@@ -100,4 +101,5 @@ I will prototype on windows-based SIM first. Then on CYD. And eventually port to
 - Display: ILI9341, 320×240, SPI on MOSI 13, MISO 12, SCK 14, CS 15, DC 2, backlight 21.
   Some batches use an ST7789 instead (needs color inversion).
 - Touch: XPT2046 resistive on its own SPI bus: CLK 25, MOSI 32, MISO 39, CS 33, IRQ 36.
+- Memory layout: static RAM (`.bss`/`.data`) is limited to about 160 KB, so big buffers must not be static. The cyd env builds LVGL with `LV_USE_STDLIB_MALLOC=1` (heap instead of its 64 KB pool) for that reason. Wi-Fi + TLS use about 1.2 MB of flash, so the cyd env uses the `huge_app.csv` partition (3 MB app, no OTA).
 - Extras: RGB LED on 4/16/17, light sensor on 34, speaker on 26, microSD slot. USB serial is a CH340.

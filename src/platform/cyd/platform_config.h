@@ -108,4 +108,53 @@ constexpr int16_t kTouchRawYMax = 3700;  ///< See kTouchRawXMin.
 /** Serial monitor speed, in baud. Must match monitor_speed in platformio.ini. */
 constexpr uint32_t kSerialBaud = 115200;
 
+// ---------------------------------------------------------------------------------------------
+// Network: Wi-Fi, clock sync, HTTPS and the background fetch task
+// ---------------------------------------------------------------------------------------------
+
+/** How long to wait for Wi-Fi to connect before giving up on this attempt, in ms. */
+constexpr uint32_t kWifiConnectTimeoutMs = 20000;
+
+/** How often to check whether Wi-Fi has connected while waiting, in ms. */
+constexpr uint32_t kWifiPollMs = 250;
+
+/**
+ * Time server for setting the clock. HTTPS certificates have validity dates, so the ESP32 (which
+ * has no battery-backed clock) must know the real time before it can trust any server.
+ */
+constexpr const char* kNtpServer = "pool.ntp.org";
+
+/** How long to wait for the time server's reply, in ms. */
+constexpr uint32_t kNtpSyncTimeoutMs = 15000;
+
+/**
+ * Any clock reading earlier than this (Unix seconds; this is 14 Nov 2023) means the clock has
+ * not been set yet: the ESP32 starts at 1970.
+ */
+constexpr int64_t kMinValidEpochS = 1700000000;
+
+/** Connect and response timeout for one HTTPS request, in ms. */
+constexpr uint16_t kHttpTimeoutMs = 15000;
+
+/** Name sent as the HTTP User-Agent. Generic on purpose: it identifies the program, not you. */
+constexpr const char* kHttpUserAgent = "cyd-flight-wall";
+
+/**
+ * Stack for the background fetch task, in bytes. A TLS handshake uses a lot of stack, so this
+ * is much bigger than a typical task's.
+ */
+constexpr uint32_t kFetchTaskStackBytes = 16 * 1024;
+
+/** FreeRTOS priority of the fetch task. Low, so the UI loop always wins. */
+constexpr uint8_t kFetchTaskPriority = 1;
+
+/**
+ * CPU core for the fetch task. The Arduino loop (and so the UI) runs on core 1; the Wi-Fi
+ * stack lives on core 0. Putting the fetch task on core 0 keeps it out of the UI's way.
+ */
+constexpr int8_t kFetchTaskCore = 0;
+
+/** Name of the fetch task, as shown in debuggers. */
+constexpr const char* kFetchTaskName = "fetch";
+
 }  // namespace platform_cfg

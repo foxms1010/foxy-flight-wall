@@ -94,7 +94,22 @@ The first `pio run -e cyd` downloads the ESP32 platform, the Arduino core and th
 compiler (several hundred MB) into `%USERPROFILE%\.platformio`. Let it finish; later builds
 reuse them.
 
-## 5. Git identity (one time per machine)
+## 5. Secrets for live flight data (the CYD build needs this)
+
+The CYD build reads Wi-Fi, OpenSky and location settings from `src/platform/cyd/secrets.h`.
+That file is gitignored, so a fresh clone doesn't have it and the build stops with an
+instruction to create it.
+
+1. Copy `src/platform/cyd/secrets.example.h` to `src/platform/cyd/secrets.h`.
+2. Fill in your 2.4 GHz Wi-Fi name and password, your latitude and longitude in decimal degrees,
+   and your OpenSky OAuth client ID and secret.
+3. Create the OpenSky client in your account on <https://opensky-network.org> (look for the API
+   client option in your account settings). Keep the secret private.
+4. Run `git status` and check that `secrets.h` is not listed.
+
+The simulator and the tests never read this file: they use the built-in demo data.
+
+## 6. Git identity (one time per machine)
 
 ```bash
 git config --global user.name "Your Name"
