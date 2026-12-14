@@ -58,3 +58,10 @@ void hal_sleep_ms(uint32_t ms);
  * @return True if both the display and the input device are ready, false otherwise.
  */
 bool hal_init_display_and_input();
+
+/**
+ * @brief Sets the screen's brightness. Call after hal_init_display_and_input().
+ *
+ * @param percent  0 (off) to 100 (full). Platforms without a dimmable screen ignore it.
+ */
+void hal_set_brightness(uint8_t percent);

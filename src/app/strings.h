@@ -34,17 +34,89 @@ constexpr const char* kSpeedFmt = "%ld kt";
 /** Speed value when unknown. */
 constexpr const char* kSpeedUnknown = "--";
 
-/** Heading value. `%ld` is degrees from north. */
-constexpr const char* kHeadingFmt = "%ld deg";
+/** The eight compass points, clockwise from north, in the order geo::compass_index() counts. */
+constexpr const char* kCompassPoints[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
 
 /** Heading value when unknown. */
 constexpr const char* kHeadingUnknown = "--";
 
-/** Distance line. `%.1f` is km from the viewer. */
-constexpr const char* kDistanceFmt = "%.1f km away";
+/** Distance in the badge. `%.1f` is km from the viewer. */
+constexpr const char* kDistanceFmt = "%.1f";
 
-/** Distance line when unknown. */
-constexpr const char* kDistanceUnknown = "-- km away";
+/** Distance when unknown. */
+constexpr const char* kDistanceUnknown = "--";
+
+/** Under the distance: the unit and the direction to look. `%s` is a compass point. */
+constexpr const char* kDistanceUnitFmt = "km %s";
+
+/** Under the distance when the direction is unknown. */
+constexpr const char* kDistanceUnit = "km";
+
+/** The same two, in miles. */
+constexpr const char* kDistanceUnitMilesFmt = "mi %s";
+constexpr const char* kDistanceUnitMiles = "mi";
+
+// Touch calibration on the device (the arrows are drawn in the screen's corners).
+constexpr const char* kTouchCalibrate = "Tap each corner arrow";
+
+// Adding and editing saved networks and locations.
+constexpr const char* kAddNetwork = "+ Add a network";
+constexpr const char* kAddLocation = "+ Add a location";
+constexpr const char* kNewNetwork = "New network";
+constexpr const char* kNewLocation = "New location";
+constexpr const char* kEditNetwork = "Network";
+constexpr const char* kEditLocation = "Location";
+constexpr const char* kScanning = "Scanning...";
+constexpr const char* kChooseNetwork = "Choose a network";
+constexpr const char* kOtherNetwork = "Type the name...";
+constexpr const char* kName = "Name";
+constexpr const char* kPassword = "Password";
+constexpr const char* kNoPassword = "none";
+constexpr const char* kHiddenPassword = "********";
+constexpr const char* kUsualLocation = "Usual location";
+constexpr const char* kNoLocation = "None";
+constexpr const char* kLatitude = "Latitude";
+constexpr const char* kLongitude = "Longitude";
+constexpr const char* kNotSet = "not set";
+constexpr const char* kCoordinateFmt = "%.5f";
+constexpr const char* kCoordinateChars = "0123456789.-";
+constexpr const char* kSave = "Save";
+constexpr const char* kDelete = "Delete";
+constexpr const char* kDeleteAgain = "Tap again to delete";
+constexpr const char* kErrorNoName = "Give it a name";
+constexpr const char* kErrorNameTaken = "That name is already used";
+constexpr const char* kErrorShortPassword = "Password needs 8 characters or more";
+constexpr const char* kErrorLatitude = "Latitude must be -90 to 90";
+constexpr const char* kErrorLongitude = "Longitude must be -180 to 180";
+constexpr const char* kErrorFull = "No room: delete one first";
+constexpr const char* kErrorLastLocation = "Keep at least one location";
+
+// Settings screens.
+constexpr const char* kRestore = "Restore original lists";
+constexpr const char* kRestoreAgain = "Tap again to restore";
+constexpr const char* kSettings = "Settings";
+constexpr const char* kWifi = "Wi-Fi";
+constexpr const char* kLocation = "Location";
+constexpr const char* kDisplay = "Display";
+constexpr const char* kAuto = "Auto";
+constexpr const char* kMatchWifi = "Match Wi-Fi";
+constexpr const char* kRadius = "Radius";
+constexpr const char* kCardTime = "Card time";
+constexpr const char* kBrightness = "Brightness";
+constexpr const char* kUnits = "Units";
+constexpr const char* kKm = "km";
+constexpr const char* kMiles = "miles";
+constexpr const char* kRadiusKmFmt = "%u km";
+constexpr const char* kRadiusMilesFmt = "%u mi";
+constexpr const char* kSecondsFmt = "%u s";
+constexpr const char* kPercentFmt = "%u%%";
+constexpr const char* kMinus = "-";
+constexpr const char* kPlus = "+";
+
+// Made-up saved lists for the simulator: public places only.
+constexpr const char* kSimNetworkName = "Sim Wi-Fi";
+constexpr const char* kSimOtherNetworkName = "Sim Office";
+constexpr const char* kSimOtherLocationName = "Midtown Atlanta";
 
 /** Shown instead of a callsign when the aircraft didn't send one. */
 constexpr const char* kNoCallsign = "(no callsign)";
@@ -52,10 +124,7 @@ constexpr const char* kNoCallsign = "(no callsign)";
 /** Airline line for a flight with no airline. `%s` is the registered owner. */
 constexpr const char* kPrivateOwnerFmt = "Private: %s";
 
-/** Route line. The two `%s` are the departure and arrival airport codes, e.g. "BOS > ATL". */
-constexpr const char* kRouteFmt = "%s > %s";
-
-/** Route line when the listed route doesn't fit where the aircraft is. */
+/** Route tile when the listed route doesn't fit where the aircraft is. */
 constexpr const char* kRouteUnknown = "Unknown route";
 
 /** Which card of how many, e.g. "2 / 23". Both `%u` are 1-based counts. */
@@ -66,5 +135,8 @@ constexpr const char* kNoFlights = "No flights overhead";
 
 /** Hint at the bottom of the card. */
 constexpr const char* kTapForNext = "Tap for next";
+
+/** Location name of the built-in demo data's viewer (Atlanta airport). */
+constexpr const char* kDemoLocationName = "ATL airport";
 
 }  // namespace strings

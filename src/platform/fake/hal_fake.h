@@ -52,6 +52,13 @@ int fake_hal_init_call_count();
 uint64_t fake_hal_total_slept_ms();
 
 /**
+ * @brief The last brightness set, in percent, or -1 if none since the reset.
+ *
+ * @return Percent.
+ */
+int fake_hal_brightness_pct();
+
+/**
  * @brief Sets what the fake pointer reports on its next read.
  *
  * LVGL reads the pointer on its own timer, or immediately via lv_indev_read().

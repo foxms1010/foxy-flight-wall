@@ -3,7 +3,7 @@
 
 /**
  * @file adsbdb_client.cpp
- * @brief adsbdb callsign lookup over HttpClient. See adsbdb_client.h.
+ * @brief adsbdb airline and aircraft lookups over HttpClient. See adsbdb_client.h.
  */
 #include "app/adsbdb_client.h"
 
@@ -24,29 +24,16 @@ constexpr int kStatusBadRequest = 400;
 constexpr int kStatusOk = 200;
 
 /**
- * @brief Whether @p callsign could be a real flight callsign: 1 to 8 letters or digits.
+ * @brief Whether @p code is exactly 3 capital letters, as ICAO airline codes are.
  *
  * Also what keeps characters like '/', '?' and spaces out of the request URL.
  *
- * @param callsign  Text to check, may be nullptr.
+ * @param code  Text to check, may be nullptr.
  * @return True if it is safe to put in the URL.
  */
-bool is_plausible_callsign(const char* callsign) {
-    if (callsign == nullptr) {
-        return false;
-    }
-    const size_t len = strlen(callsign);
-    if (len == 0 || len > flight_limits::kCallsignSize - 1) {
-        return false;
-    }
-    for (size_t i = 0; i < len; ++i) {
-        const char c = callsign[i];
-        const bool alnum = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-        if (!alnum) {
-            return false;
-        }
-    }
-    return true;
+bool is_airline_code(const char* code) {
+    return code != nullptr && strlen(code) == route_cfg::kAirlineCodeSize - 1 &&
+           strspn(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == route_cfg::kAirlineCodeSize - 1;
 }
 
 /**
@@ -100,21 +87,20 @@ LookupResult AdsbdbClient::get(const char* url_fmt, const char* key, size_t* bod
 }
 
 /**
- * @brief Looks up one callsign. See adsbdb_client.h.
+ * @brief Looks up one airline. See adsbdb_client.h.
  */
-LookupResult AdsbdbClient::lookup(const char* callsign, FlightRoute* route) {
-    *route = FlightRoute{};  // always hand back a clean route unless we find one
-    if (!is_plausible_callsign(callsign)) {
+LookupResult AdsbdbClient::lookup_airline(const char* code, AirlineInfo* airline) {
+    *airline = AirlineInfo{};  // always hand back a clean name unless we find one
+    if (!is_airline_code(code)) {
         return LookupResult::kUnknown;  // can't be real: don't spend a request on it
     }
     size_t body_len = 0;
-    const LookupResult result = get(adsbdb_cfg::kCallsignUrlFmt, callsign, &body_len);
+    const LookupResult result = get(adsbdb_cfg::kAirlineUrlFmt, code, &body_len);
     if (result != LookupResult::kFound) {
         return result;
     }
-    // A 200 that isn't a route is unexpected (unknown callsigns get a 404), so it is treated as
-    // a failure to retry rather than remembered as "unknown".
-    return parse_adsbdb_route(response_, body_len, route) ? LookupResult::kFound : LookupResult::kFailed;
+    // A 200 without an airline is unexpected (unknown codes get a 404): retry it later.
+    return parse_adsbdb_airline(response_, body_len, airline) ? LookupResult::kFound : LookupResult::kFailed;
 }
 
 /**

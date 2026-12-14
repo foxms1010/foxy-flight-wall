@@ -14,6 +14,7 @@
 #include "app/flight.h"
 #include "app/geo.h"
 #include "app/route_check.h"
+#include "app/route_record.h"
 
 constexpr GeoPoint kAtl{33.6367, -84.4281};
 constexpr GeoPoint kOrd{41.9786, -87.9048};
@@ -45,6 +46,108 @@ static FlightRoute route(GeoPoint from, GeoPoint to) {
 void setUp() {}
 
 void tearDown() {}
+
+/**
+ * @brief Builds a remembered route through the given airports, coded "A0", "A1", ...
+ *
+ * @param stops  Airport positions in order.
+ * @param count  Number of stops.
+ * @return The record.
+ */
+static RouteRecord record(const GeoPoint* stops, size_t count) {
+    RouteRecord r{};
+    r.stop_count = static_cast<uint8_t>(count);
+    for (size_t i = 0; i < count; ++i) {
+        r.stops[i].iata[0] = 'A';
+        r.stops[i].iata[1] = static_cast<char>('0' + i);
+        r.stops[i].lat_deg = static_cast<float>(stops[i].lat_deg);
+        r.stops[i].lon_deg = static_cast<float>(stops[i].lon_deg);
+    }
+    return r;
+}
+
+/**
+ * @brief A two-stop record fills the route's ends and leaves the airline alone.
+ */
+void test_apply_route_fills_the_only_leg() {
+    const GeoPoint stops[] = {kAtl, kOrd};
+    FlightRoute out{};
+    out.airline[0] = 'X';
+
+    apply_route(record(stops, 2), kAtl, NAN, &out);
+
+    TEST_ASSERT_TRUE(out.known);
+    TEST_ASSERT_TRUE(out.has_airports);
+    TEST_ASSERT_EQUAL_STRING("A0", out.origin_iata);
+    TEST_ASSERT_EQUAL_STRING("A1", out.destination_iata);
+    TEST_ASSERT_EQUAL_STRING("X", out.airline);
+}
+
+/**
+ * @brief On a multi-stop route the leg the aircraft is on is chosen.
+ */
+void test_apply_route_picks_the_leg_that_fits() {
+    const GeoPoint stops[] = {kLas, kAtl, kBos};
+    FlightRoute out{};
+
+    apply_route(record(stops, 3), {37.5, -77.4}, NAN, &out);  // Virginia: between Atlanta and Boston
+
+    TEST_ASSERT_EQUAL_STRING("A1", out.origin_iata);
+    TEST_ASSERT_EQUAL_STRING("A2", out.destination_iata);
+}
+
+/**
+ * @brief Out and back, both legs fit: the heading says which way the aircraft is going.
+ */
+void test_apply_route_uses_heading_for_out_and_back() {
+    const GeoPoint stops[] = {kAtl, kOrd, kAtl};
+    const GeoPoint halfway{37.8, -86.2};
+    FlightRoute north{};
+    FlightRoute south{};
+
+    apply_route(record(stops, 3), halfway, 340.0f, &north);
+    apply_route(record(stops, 3), halfway, 160.0f, &south);
+
+    TEST_ASSERT_EQUAL_STRING("A1", north.destination_iata);
+    TEST_ASSERT_EQUAL_STRING("A2", south.destination_iata);
+}
+
+/**
+ * @brief Out and back with no heading: it could be either, so neither is claimed.
+ */
+void test_apply_route_without_heading_stays_empty_when_ambiguous() {
+    const GeoPoint stops[] = {kAtl, kOrd, kAtl};
+    FlightRoute out{};
+
+    apply_route(record(stops, 3), {37.8, -86.2}, NAN, &out);
+
+    TEST_ASSERT_FALSE(out.known);
+    TEST_ASSERT_EQUAL_STRING("", out.destination_iata);
+}
+
+/**
+ * @brief When no leg fits, the first is filled in and route_fits() rejects it for the card.
+ */
+void test_apply_route_keeps_a_route_that_does_not_fit() {
+    const GeoPoint stops[] = {kLas, kBur};
+    FlightRoute out{};
+
+    apply_route(record(stops, 2), kAtl, 90.0f, &out);
+
+    TEST_ASSERT_TRUE(out.known);
+    TEST_ASSERT_FALSE(route_fits(out, kAtl));
+}
+
+/**
+ * @brief A record with no usable stops changes nothing.
+ */
+void test_apply_route_ignores_an_empty_record() {
+    FlightRoute out{};
+
+    apply_route(RouteRecord{}, kAtl, 90.0f, &out);
+
+    TEST_ASSERT_FALSE(out.known);
+}
 
 /** @brief A route that starts where the aircraft is fits, in either direction. */
 void test_route_through_the_position_fits() {
@@ -100,5 +203,11 @@ int main() {
     RUN_TEST(test_long_flight_allowance_is_capped);
     RUN_TEST(test_same_airport_both_ends_does_not_fit);
     RUN_TEST(test_unverifiable_routes_are_allowed);
+    RUN_TEST(test_apply_route_fills_the_only_leg);
+    RUN_TEST(test_apply_route_picks_the_leg_that_fits);
+    RUN_TEST(test_apply_route_uses_heading_for_out_and_back);
+    RUN_TEST(test_apply_route_without_heading_stays_empty_when_ambiguous);
+    RUN_TEST(test_apply_route_keeps_a_route_that_does_not_fit);
+    RUN_TEST(test_apply_route_ignores_an_empty_record);
     return UNITY_END();
 }

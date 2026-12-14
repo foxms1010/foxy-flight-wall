@@ -307,6 +307,22 @@ void test_truncated_response_fails() {
     TEST_ASSERT_FALSE(fetcher.fetch(0, g_flights, kMaxFlights, &g_count));
 }
 
+/** After set_area() the query covers the new place and radius. */
+void test_set_area_moves_the_query() {
+    g_http.enqueue(200, R"({"access_token":"tokenA","expires_in":1800})");
+    g_http.enqueue(200, R"({"states":null})");
+    OpenSkyFetcher fetcher(g_http, atlanta_config(30.0));
+    fetcher.set_area(GeoPoint{10.0, 20.0}, 5.0);
+
+    TEST_ASSERT_TRUE(fetcher.fetch(0, g_flights, kMaxFlights, &g_count));
+
+    const GeoBox box = geo::box_around(GeoPoint{10.0, 20.0}, 5.0);
+    char expected[opensky_cfg::kUrlSize];
+    snprintf(expected, sizeof(expected), opensky_cfg::kStatesUrlFmt, opensky_cfg::kBaseUrl, box.lat_min_deg,
+             box.lat_max_deg, box.lon_min_deg, box.lon_max_deg);
+    TEST_ASSERT_EQUAL_STRING(expected, g_http.request(1).url);
+}
+
 /**
  * @brief Test runner entry point.
  *
@@ -329,5 +345,6 @@ int main() {
     RUN_TEST(test_server_error_fails);
     RUN_TEST(test_malformed_response_fails);
     RUN_TEST(test_truncated_response_fails);
+    RUN_TEST(test_set_area_moves_the_query);
     return UNITY_END();
 }

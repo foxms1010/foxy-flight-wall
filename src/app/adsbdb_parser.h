@@ -3,36 +3,28 @@
 
 /**
  * @file adsbdb_parser.h
- * @brief Reads an adsbdb "callsign" response into a FlightRoute.
+ * @brief Reads adsbdb airline and aircraft responses.
  *
- * Pure parsing, no networking, tested against saved responses in test/fixtures/.
- * Response shape (https://api.adsbdb.com/v0/callsign/<callsign>):
- *   {"response":{"flightroute":{"airline":{"name":...}|null,
- *                               "origin":{"iata_code":...,"latitude":...,"longitude":...},
- *                               "destination":{...}}}}
- * An unknown callsign answers `{"response":"unknown callsign"}` (a string, not an object).
+ * Pure parsing, no networking. An unknown code or address answers with a string in place of
+ * the record, e.g. `{"response":"unknown airline"}`.
  */
 #pragma once
 
 #include <cstddef>  // size_t
 
 #include "app/flight.h"
+#include "app/route_record.h"
 
 /**
- * @brief Parses an adsbdb callsign response.
+ * @brief Parses an adsbdb airline response (https://api.adsbdb.com/v0/airline/<code>):
+ *        {"response":[{"name":"Delta Air Lines", ...}]}
  *
- * Text is cut to fit the FlightRoute fields. A missing or null airline or airport leaves
- * that field empty without failing the parse.
- *
- * @param json   Response body. Doesn't need to be null-terminated.
- * @param len    Length of @p json in bytes.
- * @param route  Receives the route. Every field is written (empty, known = false, when this
- *               returns false).
- *
- * @return True if the response held a flight route (route->known is then true). False if the
- *         JSON is malformed or the response is not a route (for example "unknown callsign").
+ * @param json     Response body. Doesn't need to be null-terminated.
+ * @param len      Length of @p json in bytes.
+ * @param airline  Receives the name, cut to fit. Cleared when this returns false.
+ * @return True if the response named an airline.
  */
-bool parse_adsbdb_route(const char* json, size_t len, FlightRoute* route);
+bool parse_adsbdb_airline(const char* json, size_t len, AirlineInfo* airline);
 
 /**
  * @brief Parses an adsbdb aircraft response

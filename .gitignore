@@ -18,3 +18,7 @@
 .DS_Store
 Thumbs.db
 *.swp
+
+# The simulator's saved settings
+sim_settings.bin
+sim_book.bin

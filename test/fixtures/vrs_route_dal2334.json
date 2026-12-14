@@ -1,0 +1,31 @@
+{
+    "callsign": "DAL2334",
+    "number": "2334",
+    "airline_code": "DAL",
+    "airport_codes": "KATL-KBUF",
+    "_airport_codes_iata": "ATL-BUF",
+    "_airports": [
+        {
+            "name": "Hartsfield Jackson Atlanta International Airport",
+            "icao": "KATL",
+            "iata": "ATL",
+            "location": "Atlanta",
+            "countryiso2": "US",
+            "lat": 33.6367,
+            "lon": -84.428101,
+            "alt_feet": 1026.0,
+            "alt_meters": 312.72
+        },
+        {
+            "name": "Buffalo Niagara International Airport",
+            "icao": "KBUF",
+            "iata": "BUF",
+            "location": "Buffalo",
+            "countryiso2": "US",
+            "lat": 42.940498,
+            "lon": -78.732201,
+            "alt_feet": 728.0,
+            "alt_meters": 221.89
+        }
+    ]
+}

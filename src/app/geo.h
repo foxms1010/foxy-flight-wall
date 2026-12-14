@@ -12,6 +12,8 @@
  */
 #pragma once
 
+#include <cstddef>  // size_t
+
 /** A point on the Earth's surface, in degrees (WGS-84). */
 struct GeoPoint {
     double lat_deg;  ///< Latitude, degrees north (negative = south).
@@ -63,5 +65,16 @@ double bearing_deg(GeoPoint from, GeoPoint to);
  * @return The bounding box.
  */
 GeoBox box_around(GeoPoint center, double radius_km);
+
+/** Number of compass points compass_index() chooses from: N, NE, E, SE, S, SW, W, NW. */
+constexpr size_t kCompassPointCount = 8;
+
+/**
+ * @brief Which of the eight compass points a direction is closest to.
+ *
+ * @param deg  Degrees clockwise from north; any finite value (wrapped into 0-360).
+ * @return 0 for north, then clockwise: 1 = NE, 2 = E, ... 7 = NW.
+ */
+size_t compass_index(double deg);
 
 }  // namespace geo

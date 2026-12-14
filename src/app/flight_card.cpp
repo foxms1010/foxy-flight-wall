@@ -7,33 +7,55 @@
  */
 #include "app/flight_card.h"
 
-#include "app/flight_list.h"  // flight_position
-#include "app/route_check.h"
-
 #include <cmath>   // std::isnan, std::lround
 #include <cstdio>  // snprintf
+#include <initializer_list>
 
+#include "app/flight_list.h"  // flight_position
+#include "app/geo.h"          // compass_index
+#include "app/icons.h"
+#include "app/route_check.h"
 #include "app/strings.h"
+#include "app/theme.h"
 
 namespace {
 
-/**
- * Layout of the card, top to bottom: callsign and counter, airline, route, the three numbers
- * side by side, distance, then aircraft type and tap hint.
- */
-namespace card_layout {
-constexpr int32_t kPadPx = 10;          ///< Space between the screen edge and the text.
-constexpr int32_t kRowGapPx = 6;        ///< Space between rows.
-constexpr int32_t kStatWidthPct = 33;   ///< Width of each of the three number columns.
-constexpr int32_t kTypeWidthPct = 65;  ///< Leaves room for the tap hint beside it.
+/** Sizes that differ between a small and a large screen. */
+struct Metrics {
+    const lv_font_t* title_font;  ///< Callsign and airport codes.
+    const lv_font_t* body_font;   ///< Airline, tile values, distance.
+    const lv_font_t* small_font;  ///< Captions and footer lines.
+    int32_t pad;                  ///< Space between the screen edge and the content.
+    int32_t gap;                  ///< Smallest space between rows and between tiles.
+    int32_t tile_pad;             ///< Space inside a tile.
+    int32_t radius;               ///< Corner rounding of tiles.
+    int32_t badge_width;          ///< Width of the distance badge.
+    int32_t bottom_height;        ///< Height of the gear button and its row.
+    int32_t line_width;           ///< Thickness of the icons' lines.
+};
 
-const lv_font_t* const kLargeFont = &lv_font_montserrat_28;   ///< Callsign and route.
-const lv_font_t* const kMediumFont = &lv_font_montserrat_20;  ///< Airline, numbers, distance.
-const lv_font_t* const kSmallFont = &lv_font_montserrat_14;   ///< Captions and footer.
-}  // namespace card_layout
+/** For the 320x240 CYD. */
+constexpr Metrics kSmallScreen{&lv_font_montserrat_28, &lv_font_montserrat_20, &lv_font_montserrat_14,
+                               6, 4, 4, 8, 84, 30, 2};
+
+/** For an 800x480 panel. */
+constexpr Metrics kLargeScreen{&lv_font_montserrat_48, &lv_font_montserrat_32, &lv_font_montserrat_24,
+                               14, 8, 10, 14, 170, 56, 3};
+
+/** Screens at least this wide get the large sizes. */
+constexpr int32_t kLargeScreenMinWidth = 600;
 
 /** Longest line the card ever formats, plus margin. */
 constexpr size_t kLineSize = 48;
+
+/**
+ * @brief Picks the sizes for the current display.
+ *
+ * @return Sizes for a large or a small screen.
+ */
+const Metrics& metrics() {
+    return lv_display_get_horizontal_resolution(nullptr) >= kLargeScreenMinWidth ? kLargeScreen : kSmallScreen;
+}
 
 /**
  * @brief Creates an empty label.
@@ -47,6 +69,16 @@ lv_obj_t* add_label(lv_obj_t* parent, const lv_font_t* font) {
     lv_obj_set_style_text_font(label, font, 0);
     lv_label_set_text(label, "");
     return label;
+}
+
+/**
+ * @brief Gives a label its own text colour.
+ *
+ * @param label  Label to colour.
+ * @param color  0xRRGGBB.
+ */
+void set_color(lv_obj_t* label, uint32_t color) {
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
 }
 
 /**
@@ -67,7 +99,7 @@ void limit_to_one_line(lv_obj_t* label, int32_t width) {
  * It is not clickable, so a tap on it falls through to the card's root.
  *
  * @param parent  Object to add it to.
- * @param width   Width of the box (pixels or lv_pct()).
+ * @param width   Width of the box (pixels, lv_pct() or LV_SIZE_CONTENT).
  * @param flow    Whether children go in a row or a column.
  * @return The new box, as tall as its content.
  */
@@ -81,29 +113,175 @@ lv_obj_t* add_box(lv_obj_t* parent, int32_t width, lv_flex_flow_t flow) {
 }
 
 /**
- * @brief Creates a full-width row with one item at each end.
+ * @brief Gives an object the look of a tile: a rounded, lighter navy background.
  *
- * @param parent  Object to add it to.
- * @return The new row.
+ * @param obj  Object to style.
  */
-lv_obj_t* add_split_row(lv_obj_t* parent) {
-    lv_obj_t* row = add_box(parent, lv_pct(100), LV_FLEX_FLOW_ROW);
-    // Push the two children to the edges and line up their bottoms.
-    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    return row;
+void make_tile(lv_obj_t* obj) {
+    lv_obj_set_style_bg_color(obj, lv_color_hex(theme::kTile), 0);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(obj, metrics().radius, 0);
+    lv_obj_set_style_pad_all(obj, metrics().tile_pad, 0);
 }
 
 /**
- * @brief Creates one number column: a fixed caption with the value under it.
+ * @brief Creates one of the three number tiles: a fixed caption with a value row under it.
  *
- * @param row      Row to add the column to.
+ * @param row      Row to add the tile to.
  * @param caption  Caption text.
- * @return The value label.
+ * @return The (empty) value row.
  */
-lv_obj_t* add_stat(lv_obj_t* row, const char* caption) {
-    lv_obj_t* column = add_box(row, lv_pct(card_layout::kStatWidthPct), LV_FLEX_FLOW_COLUMN);
-    lv_label_set_text(add_label(column, card_layout::kSmallFont), caption);
-    return add_label(column, card_layout::kMediumFont);
+lv_obj_t* add_stat_tile(lv_obj_t* row, const char* caption) {
+    lv_obj_t* tile = add_box(row, 0, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_grow(tile, 1);  // the three tiles share the width equally
+    make_tile(tile);
+    lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+    lv_obj_t* title = add_label(tile, metrics().small_font);
+    set_color(title, theme::kAccent);
+    lv_label_set_text(title, caption);
+
+    lv_obj_t* value = add_box(tile, LV_SIZE_CONTENT, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(value, metrics().gap, 0);
+    lv_obj_set_flex_align(value, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return value;
+}
+
+/** Builds the header: callsign and airline on the left, distance badge on the right. */
+void build_header(FlightCardHandles& card) {
+    const Metrics& m = metrics();
+    lv_obj_t* header = add_box(card.root, lv_pct(100), LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(header, m.gap, 0);
+
+    lv_obj_t* names = add_box(header, 0, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_grow(names, 1);  // whatever the badge doesn't use
+    card.callsign = add_label(names, m.title_font);
+    limit_to_one_line(card.callsign, lv_pct(100));
+    card.airline = add_label(names, m.body_font);
+    limit_to_one_line(card.airline, lv_pct(100));
+    set_color(card.airline, theme::kMuted);
+
+    card.badge = add_box(header, m.badge_width, LV_FLEX_FLOW_COLUMN);
+    make_tile(card.badge);
+    lv_obj_set_flex_align(card.badge, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    card.distance = add_label(card.badge, m.body_font);
+    card.distance_unit = add_label(card.badge, m.small_font);
+    set_color(card.distance_unit, theme::kAccent);
+}
+
+/** Builds the route tile: origin, plane, destination; or the "Unknown route" line. */
+void build_route(FlightCardHandles& card) {
+    const Metrics& m = metrics();
+    card.route_tile = add_box(card.root, lv_pct(100), LV_FLEX_FLOW_ROW);
+    make_tile(card.route_tile);
+    lv_obj_set_flex_align(card.route_tile, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER,
+                          LV_FLEX_ALIGN_CENTER);
+
+    card.origin = add_label(card.route_tile, m.title_font);
+    const int32_t plane_size = lv_font_get_line_height(m.title_font);
+    card.plane = icons::icon_create(card.route_tile, plane_size, m.line_width, theme::kAccent);
+    lv_point_precise_t outline[icons::kPlanePoints];
+    icons::plane_outline(plane_size, outline);
+    icons::icon_set_points(card.plane, outline, icons::kPlanePoints);
+    card.destination = add_label(card.route_tile, m.title_font);
+
+    card.route_unknown = add_label(card.route_tile, m.body_font);
+    lv_label_set_text(card.route_unknown, strings::kRouteUnknown);
+    set_color(card.route_unknown, theme::kMuted);
+    // Same height as the airport codes, so the card doesn't shift between flights.
+    lv_obj_set_style_pad_ver(
+        card.route_unknown,
+        (lv_font_get_line_height(m.title_font) - lv_font_get_line_height(m.body_font)) / 2, 0);
+}
+
+/** Builds the altitude, speed and heading tiles. */
+void build_stats(FlightCardHandles& card) {
+    const Metrics& m = metrics();
+    card.stats = add_box(card.root, lv_pct(100), LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(card.stats, m.gap, 0);
+    card.altitude = add_label(add_stat_tile(card.stats, strings::kAltitudeCaption), m.body_font);
+    card.speed = add_label(add_stat_tile(card.stats, strings::kSpeedCaption), m.body_font);
+
+    lv_obj_t* heading_row = add_stat_tile(card.stats, strings::kHeadingCaption);
+    card.heading_arrow = icons::icon_create(heading_row, lv_font_get_line_height(m.body_font), m.line_width,
+                                            theme::kAccent);
+    card.heading = add_label(heading_row, m.body_font);
+}
+
+/** Builds the row with the aircraft type and the card counter. */
+void build_details(FlightCardHandles& card) {
+    const Metrics& m = metrics();
+    card.details = add_box(card.root, lv_pct(100), LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(card.details, m.gap, 0);
+    card.aircraft = add_label(card.details, m.small_font);
+    limit_to_one_line(card.aircraft, 0);
+    lv_obj_set_flex_grow(card.aircraft, 1);  // whatever the counter doesn't use
+    card.position = add_label(card.details, m.small_font);
+    set_color(card.position, theme::kMuted);
+}
+
+/** Builds the bottom row: gear lower left, pin and location in the middle, hint lower right. */
+void build_bottom(FlightCardHandles& card) {
+    const Metrics& m = metrics();
+    lv_obj_t* row = add_box(card.root, lv_pct(100), LV_FLEX_FLOW_ROW);
+    lv_obj_set_layout(row, LV_LAYOUT_NONE);  // each item is placed against an edge or the centre
+    lv_obj_set_height(row, m.bottom_height);
+
+    card.gear = lv_obj_create(row);
+    lv_obj_remove_style_all(card.gear);
+    make_tile(card.gear);
+    lv_obj_set_style_pad_all(card.gear, 0, 0);
+    lv_obj_set_size(card.gear, m.bottom_height * 3 / 2, m.bottom_height);
+    lv_obj_remove_flag(card.gear, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_ext_click_area(card.gear, m.pad * 2);  // easier to hit with a finger or stylus
+    lv_obj_align(card.gear, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t* symbol = add_label(card.gear, m.body_font);
+    lv_label_set_text(symbol, LV_SYMBOL_SETTINGS);
+    set_color(symbol, theme::kAccent);
+    lv_obj_center(symbol);
+
+    lv_obj_t* place = add_box(row, LV_SIZE_CONTENT, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(place, m.gap, 0);
+    lv_obj_set_flex_align(place, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_align(place, LV_ALIGN_CENTER, 0, 0);
+    const int32_t pin_size = lv_font_get_line_height(m.small_font);
+    card.pin = icons::pin_create(place, pin_size, theme::kLocation, theme::kBackground);
+    card.location = add_label(place, m.small_font);
+    set_color(card.location, theme::kLocation);
+
+    card.hint = add_label(row, m.small_font);
+    set_color(card.hint, theme::kMuted);
+    lv_obj_align(card.hint, LV_ALIGN_RIGHT_MID, 0, 0);
+}
+
+/**
+ * @brief Shows or hides an object. A hidden one takes no space in its row or column.
+ *
+ * @param obj      Object to change.
+ * @param visible  True to show it.
+ */
+void set_visible(lv_obj_t* obj, bool visible) {
+    if (visible) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+/**
+ * @brief Shows or hides everything that only makes sense with a flight on the card.
+ *
+ * @param card     Card to change.
+ * @param visible  True when there is a flight.
+ */
+void set_flight_rows_visible(const FlightCardHandles& card, bool visible) {
+    for (lv_obj_t* obj : {card.badge, card.route_tile, card.stats, card.details, card.airline}) {
+        set_visible(obj, visible);
+    }
+    // With nothing in the middle, push the bottom row down instead of spreading two rows apart.
+    lv_obj_set_flex_align(card.root, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    // Apply the new widths now: a one-line label cuts its text to fit the width it has.
+    lv_obj_update_layout(card.root);
 }
 
 /**
@@ -125,60 +303,138 @@ void set_number(lv_obj_t* label, double value, const char* fmt, const char* unkn
 }
 
 /**
- * @brief Sets the airline line, giving it a second line if the text doesn't fit on one.
+ * @brief Sets the airline line. Text too long for one line gets two, in the small font.
  *
- * Text too long even for two lines ends in "...".
+ * Text too long even for that ends in "...".
  *
  * @param label  The airline label, already limited by limit_to_one_line().
  * @param text   Airline name, "Private: <owner>", or "".
  */
 void set_airline(lv_obj_t* label, const char* text) {
-    const lv_font_t* font = lv_obj_get_style_text_font(label, LV_PART_MAIN);
+    const Metrics& m = metrics();
     lv_point_t size;  // how big the text would be if it never wrapped
-    lv_text_get_size(&size, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const int32_t lines = size.x > lv_obj_get_width(label) ? 2 : 1;
-    lv_obj_set_height(label, lines * lv_font_get_line_height(font));
+    lv_text_get_size(&size, text, m.body_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const bool wraps = size.x > lv_obj_get_width(label);
+    const lv_font_t* font = wraps ? m.small_font : m.body_font;
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_height(label, (wraps ? 2 : 1) * lv_font_get_line_height(font));
     lv_obj_update_layout(label);  // the new height must apply before the text is measured against it
     lv_label_set_text(label, text);
+}
+
+/**
+ * @brief Fills the airline line: the airline, else the private owner once that is certain.
+ *
+ * @param label   The airline label.
+ * @param flight  Aircraft being shown.
+ */
+void show_airline(lv_obj_t* label, const Flight& flight) {
+    // "Private" may only be said once we know there is no airline: the route lookup has
+    // answered, or there is no callsign to look up.
+    const bool no_airline_for_sure = flight.route.checked || flight.callsign[0] == '\0';
+    if (flight.route.airline[0] == '\0' && no_airline_for_sure && flight.aircraft.owner[0] != '\0') {
+        char owner_text[kLineSize];
+        snprintf(owner_text, sizeof(owner_text), strings::kPrivateOwnerFmt, flight.aircraft.owner);
+        set_airline(label, owner_text);
+    } else {
+        set_airline(label, flight.route.airline);  // "" until the lookup has answered
+    }
+}
+
+/**
+ * @brief Fills the route tile.
+ *
+ * The route is shown only when both ends are listed and the aircraft could be flying it: a
+ * stored route is often for another day's flight.
+ *
+ * @param card    Card to fill.
+ * @param flight  Aircraft being shown.
+ */
+void show_route(const FlightCardHandles& card, const Flight& flight) {
+    const bool complete = flight.route.origin_iata[0] != '\0' && flight.route.destination_iata[0] != '\0';
+    const bool shown = complete && route_fits(flight.route, flight_position(flight));
+    if (shown) {
+        lv_label_set_text(card.origin, flight.route.origin_iata);
+        lv_label_set_text(card.destination, flight.route.destination_iata);
+    }
+    set_visible(card.origin, shown);
+    set_visible(card.plane, shown);
+    set_visible(card.destination, shown);
+    set_visible(card.route_unknown, !shown);
+}
+
+/**
+ * @brief Fills the badge with the distance and the direction to look.
+ *
+ * @param card         Card to fill.
+ * @param distance_km  Distance from the viewer, or NaN.
+ * @param bearing_deg  Direction from the viewer to the aircraft, or NaN.
+ */
+void show_badge(const FlightCardHandles& card, double distance_km, double bearing_deg) {
+    char text[kLineSize];
+    if (std::isnan(distance_km)) {
+        lv_label_set_text(card.distance, strings::kDistanceUnknown);
+    } else {
+        const double value = card.miles ? distance_km * units::kMilesPerKm : distance_km;
+        snprintf(text, sizeof(text), strings::kDistanceFmt, value);
+        lv_label_set_text(card.distance, text);
+    }
+    if (std::isnan(bearing_deg)) {
+        lv_label_set_text(card.distance_unit, card.miles ? strings::kDistanceUnitMiles : strings::kDistanceUnit);
+    } else {
+        snprintf(text, sizeof(text), card.miles ? strings::kDistanceUnitMilesFmt : strings::kDistanceUnitFmt,
+                 strings::kCompassPoints[geo::compass_index(bearing_deg)]);
+        lv_label_set_text(card.distance_unit, text);
+    }
+}
+
+/**
+ * @brief Fills the heading tile with an arrow and the compass point the aircraft is flying.
+ *
+ * @param card         Card to fill.
+ * @param heading_deg  Track over the ground, or NaN.
+ */
+void show_heading(const FlightCardHandles& card, double heading_deg) {
+    const bool known = !std::isnan(heading_deg);
+    if (known) {
+        lv_point_precise_t outline[icons::kArrowPoints];
+        icons::arrow_outline(heading_deg, lv_obj_get_style_width(card.heading_arrow, LV_PART_MAIN), outline);
+        icons::icon_set_points(card.heading_arrow, outline, icons::kArrowPoints);
+    }
+    set_visible(card.heading_arrow, known);
+    lv_label_set_text(card.heading, known ? strings::kCompassPoints[geo::compass_index(heading_deg)]
+                                          : strings::kHeadingUnknown);
 }
 
 }  // namespace
 
 /**
- * @brief Builds the card's container and its labels, top to bottom. See flight_card.h.
+ * @brief Builds the card's rows, top to bottom. See flight_card.h.
  *
- * The container is a flex column, so rows stack without hand-placed coordinates. It stays
- * clickable (the tap target) but not scrollable, so a tap is never taken as a scroll.
+ * The root is a flex column that spreads the rows over the screen's height. It stays clickable
+ * (the tap target) but not scrollable, so a tap is never taken as a scroll.
  */
 FlightCardHandles flight_card_create(lv_obj_t* parent) {
+    const Metrics& m = metrics();
     FlightCardHandles card{};
     card.root = lv_obj_create(parent);
     lv_obj_set_size(card.root, lv_pct(100), lv_pct(100));
     lv_obj_set_flex_flow(card.root, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_all(card.root, card_layout::kPadPx, 0);
-    lv_obj_set_style_pad_row(card.root, card_layout::kRowGapPx, 0);
+    lv_obj_set_flex_align(card.root, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_bg_color(card.root, lv_color_hex(theme::kBackground), 0);
+    lv_obj_set_style_text_color(card.root, lv_color_hex(theme::kText), 0);  // inherited by labels
+    lv_obj_set_style_border_width(card.root, 0, 0);
+    lv_obj_set_style_radius(card.root, 0, 0);
+    lv_obj_set_style_pad_all(card.root, m.pad, 0);
+    lv_obj_set_style_pad_row(card.root, m.gap, 0);
     lv_obj_remove_flag(card.root, LV_OBJ_FLAG_SCROLLABLE);
 
     // Creation order is display order, top to bottom.
-    lv_obj_t* header = add_split_row(card.root);
-    card.callsign = add_label(header, card_layout::kLargeFont);
-    card.position = add_label(header, card_layout::kSmallFont);
-
-    card.airline = add_label(card.root, card_layout::kMediumFont);
-    limit_to_one_line(card.airline, lv_pct(100));
-    card.route = add_label(card.root, card_layout::kLargeFont);
-
-    card.stats = add_box(card.root, lv_pct(100), LV_FLEX_FLOW_ROW);
-    card.altitude = add_stat(card.stats, strings::kAltitudeCaption);
-    card.speed = add_stat(card.stats, strings::kSpeedCaption);
-    card.heading = add_stat(card.stats, strings::kHeadingCaption);
-
-    card.distance = add_label(card.root, card_layout::kMediumFont);
-
-    lv_obj_t* footer = add_split_row(card.root);
-    card.aircraft = add_label(footer, card_layout::kSmallFont);
-    limit_to_one_line(card.aircraft, lv_pct(card_layout::kTypeWidthPct));
-    card.hint = add_label(footer, card_layout::kSmallFont);
+    build_header(card);
+    build_route(card);
+    build_stats(card);
+    build_details(card);
+    build_bottom(card);
 
     // Work out the sizes now. Until then the one-line labels are zero wide, and text set before
     // the first screen refresh would be cut down to "...".
@@ -187,67 +443,62 @@ FlightCardHandles flight_card_create(lv_obj_t* parent) {
 }
 
 /**
- * @brief Fills every line from one flight. See flight_card.h.
+ * @brief Sets the location name, limiting it to the space between gear and hint. See
+ *        flight_card.h.
+ */
+void flight_card_set_location(const FlightCardHandles& card, const char* name) {
+    const Metrics& m = metrics();
+    // The name is centred, so it may use the screen minus twice the wider side item (the gear
+    // or the hint), minus the pin and some air.
+    lv_point_t hint_size;
+    lv_text_get_size(&hint_size, strings::kTapForNext, m.small_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const int32_t side = LV_MAX(hint_size.x, m.bottom_height * 3 / 2);
+    const int32_t pin = lv_font_get_line_height(m.small_font);
+    const int32_t room = lv_display_get_horizontal_resolution(nullptr) - 2 * (m.pad + side + m.gap * 2) - pin - m.gap;
+
+    lv_point_t name_size;
+    lv_text_get_size(&name_size, name, m.small_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    limit_to_one_line(card.location, LV_MIN(name_size.x, room));  // as narrow as the text, so it centres
+    lv_obj_update_layout(card.root);
+    lv_label_set_text(card.location, name);
+}
+
+/** See flight_card.h. */
+void flight_card_set_units(FlightCardHandles& card, bool miles) { card.miles = miles; }
+
+/**
+ * @brief Fills every row from one flight. See flight_card.h.
  */
 void flight_card_show(const FlightCardHandles& card, const Flight& flight, double distance_km,
-                      size_t index, size_t count) {
-    lv_label_set_text(card.callsign, flight.callsign[0] != '\0' ? flight.callsign : strings::kNoCallsign);
-    lv_label_set_text(card.aircraft, flight.aircraft.type);
+                      double bearing_deg, size_t index, size_t count) {
+    set_flight_rows_visible(card, true);  // the empty state may have hidden them
 
-    // Airline and route come from a separate lookup and may not have arrived yet: blank until then.
-    // With no airline, say who the aircraft is registered to, but only once we know there is no
-    // airline: the route lookup has answered, or there is no callsign to look up.
-    const bool no_airline_for_sure = flight.route.checked || flight.callsign[0] == '\0';
-    if (flight.route.airline[0] == '\0' && no_airline_for_sure && flight.aircraft.owner[0] != '\0') {
-        char owner_text[kLineSize];
-        snprintf(owner_text, sizeof(owner_text), strings::kPrivateOwnerFmt, flight.aircraft.owner);
-        set_airline(card.airline, owner_text);
-    } else {
-        set_airline(card.airline, flight.route.airline);
-    }
-    // Show the route only when both ends are listed and the aircraft could be flying it: a
-    // stored route is often for another day's flight. Otherwise say it is unknown.
-    const bool complete = flight.route.origin_iata[0] != '\0' && flight.route.destination_iata[0] != '\0';
-    if (complete && route_fits(flight.route, flight_position(flight))) {
-        char route_text[kLineSize];
-        snprintf(route_text, sizeof(route_text), strings::kRouteFmt, flight.route.origin_iata,
-                 flight.route.destination_iata);
-        lv_label_set_text(card.route, route_text);
-    } else {
-        lv_label_set_text(card.route, strings::kRouteUnknown);
-    }
+    lv_label_set_text(card.callsign, flight.callsign[0] != '\0' ? flight.callsign : strings::kNoCallsign);
+    show_airline(card.airline, flight);
+    show_badge(card, distance_km, bearing_deg);
+    show_route(card, flight);
 
     set_number(card.altitude, flight.baro_altitude_m * units::kFeetPerMetre, strings::kAltitudeFmt,
                strings::kAltitudeUnknown);
     set_number(card.speed, flight.velocity_mps * units::kKnotsPerMps, strings::kSpeedFmt,
                strings::kSpeedUnknown);
-    set_number(card.heading, flight.heading_deg, strings::kHeadingFmt, strings::kHeadingUnknown);
+    show_heading(card, flight.heading_deg);
 
+    lv_label_set_text(card.aircraft, flight.aircraft.type);
     char text[kLineSize];
-    if (std::isnan(distance_km)) {
-        lv_label_set_text(card.distance, strings::kDistanceUnknown);
-    } else {
-        snprintf(text, sizeof(text), strings::kDistanceFmt, distance_km);
-        lv_label_set_text(card.distance, text);
-    }
-
     // People count from 1, so card index 0 is shown as "1 / n".
     snprintf(text, sizeof(text), strings::kCardPositionFmt, static_cast<unsigned>(index + 1),
              static_cast<unsigned>(count));
     lv_label_set_text(card.position, text);
     lv_label_set_text(card.hint, strings::kTapForNext);
-    lv_obj_remove_flag(card.stats, LV_OBJ_FLAG_HIDDEN);  // the empty state may have hidden it
 }
 
 /**
  * @brief Shows the "no flights" state. See flight_card.h.
  */
 void flight_card_show_empty(const FlightCardHandles& card) {
+    set_flight_rows_visible(card, false);
     lv_label_set_text(card.callsign, strings::kNoFlights);
-    lv_obj_t* others[] = {card.airline, card.route, card.aircraft, card.altitude, card.speed, card.heading,
-                          card.distance, card.position, card.hint};
-    for (lv_obj_t* label : others) {
-        lv_label_set_text(label, "");
-    }
-    lv_obj_add_flag(card.stats, LV_OBJ_FLAG_HIDDEN);  // its captions would otherwise stay
+    lv_label_set_text(card.airline, "");
+    lv_label_set_text(card.hint, "");
 }

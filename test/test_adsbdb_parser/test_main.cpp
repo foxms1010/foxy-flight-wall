@@ -3,28 +3,21 @@
 
 /**
  * @file test_main.cpp
- * @brief Unity tests for parse_adsbdb_route(), against saved real adsbdb responses.
- *
- * Fixtures (test/fixtures/): a normal airline flight (Delta 1132, Boston to Atlanta), a
- * private flight whose airline is null, and the body adsbdb returns for an unknown callsign.
+ * @brief Unity tests for the adsbdb parsers: airlines and aircraft.
  */
 #include <unity.h>
 
-#include <cstdio>   // fopen, fread
-#include <cstring>  // strlen, memset
+#include <cstdio>   // fopen, fread, snprintf
+#include <cstring>  // memset, strlen
 
 #include "app/adsbdb_parser.h"
-#include "app/flight.h"
+#include "app/route_record.h"
 
-/** Room for a fixture's text. They are under 1 KB. */
-constexpr size_t kBufSize = 4096;
-
-static char g_json[kBufSize];
-static size_t g_len = 0;
-static FlightRoute g_route;
+static char g_json[2048];  ///< Fixture text.
+static size_t g_len;       ///< Its length.
 
 /**
- * @brief Loads a fixture into g_json. Fails the test cleanly if it can't be read.
+ * @brief Loads a fixture into g_json, failing the test cleanly if it is missing.
  *
  * @param name  File name inside test/fixtures/.
  */
@@ -38,100 +31,46 @@ static void load(const char* name) {
     fclose(f);
 }
 
-/** Runs before every test: fills the output with 0xFF so a field the parser forgets to write shows up. */
-void setUp() {
-    memset(&g_route, 0xFF, sizeof(g_route));
-    g_len = 0;
-}
+void setUp() {}
 
 void tearDown() {}
 
 /**
- * @brief A normal response fills in the airline and both airports.
+ * @brief The airline's name is read from the list adsbdb answers with.
  */
-void test_parses_full_route() {
-    load("adsbdb_callsign_dal1132.json");
+void test_parses_airline() {
+    const char kJson[] = R"({"response":[{"name":"Acme Air","icao":"ACM"}]})";
+    AirlineInfo airline;
 
-    TEST_ASSERT_TRUE(parse_adsbdb_route(g_json, g_len, &g_route));
+    TEST_ASSERT_TRUE(parse_adsbdb_airline(kJson, strlen(kJson), &airline));
 
-    TEST_ASSERT_TRUE(g_route.known);
-    TEST_ASSERT_EQUAL_STRING("Delta Air Lines", g_route.airline);
-    TEST_ASSERT_EQUAL_STRING("BOS", g_route.origin_iata);
-    TEST_ASSERT_EQUAL_STRING("ATL", g_route.destination_iata);
+    TEST_ASSERT_EQUAL_STRING("Acme Air", airline.name);
 }
 
 /**
- * @brief A null airline (private flights) leaves it empty but still gives the route.
+ * @brief A long name is cut to fit the field.
  */
-void test_null_airline_is_empty() {
-    load("adsbdb_callsign_n153cj_no_airline.json");
+void test_long_airline_name_is_cut() {
+    const char kJson[] = R"({"response":[{"name":"The Extremely Long Named Airline Company"}]})";
+    AirlineInfo airline;
 
-    TEST_ASSERT_TRUE(parse_adsbdb_route(g_json, g_len, &g_route));
+    TEST_ASSERT_TRUE(parse_adsbdb_airline(kJson, strlen(kJson), &airline));
 
-    TEST_ASSERT_TRUE(g_route.known);
-    TEST_ASSERT_EQUAL_STRING("", g_route.airline);
-    TEST_ASSERT_EQUAL_STRING("BHM", g_route.origin_iata);
-    TEST_ASSERT_EQUAL_STRING("TEB", g_route.destination_iata);
+    TEST_ASSERT_EQUAL_size_t(flight_limits::kAirlineSize - 1, strlen(airline.name));
 }
 
 /**
- * @brief "unknown callsign" is not a route: false, and the output is cleared.
+ * @brief "unknown airline", an empty list and bad input are not airlines.
  */
-void test_unknown_callsign_is_not_a_route() {
-    load("adsbdb_unknown_callsign_404.json");
+void test_not_an_airline() {
+    AirlineInfo airline;
+    memset(&airline, 0x55, sizeof(airline));
 
-    TEST_ASSERT_FALSE(parse_adsbdb_route(g_json, g_len, &g_route));
-
-    TEST_ASSERT_FALSE(g_route.known);
-    TEST_ASSERT_EQUAL_STRING("", g_route.airline);
-    TEST_ASSERT_EQUAL_STRING("", g_route.origin_iata);
-}
-
-/**
- * @brief Malformed JSON fails without crashing, and clears the output.
- */
-void test_malformed_json_fails() {
-    const char kJson[] = R"({"response":{"flightroute":{"airline":{"name":"Del)";
-
-    TEST_ASSERT_FALSE(parse_adsbdb_route(kJson, strlen(kJson), &g_route));
-
-    TEST_ASSERT_FALSE(g_route.known);
-}
-
-/**
- * @brief Text longer than a field is cut short, still null-terminated.
- */
-void test_long_text_is_truncated() {
-    const char kJson[] =
-        R"({"response":{"flightroute":{"airline":{"name":"The Extremely Long Airline Name Company Limited"},)"
-        R"("origin":{"iata_code":"ABCDEFG","municipality":"A City With A Remarkably Long Municipality Name"},)"
-        R"("destination":{"iata_code":"XYZ","municipality":"Short"}}}})";
-
-    TEST_ASSERT_TRUE(parse_adsbdb_route(kJson, strlen(kJson), &g_route));
-
-    TEST_ASSERT_EQUAL_size_t(flight_limits::kAirlineSize - 1, strlen(g_route.airline));
-    TEST_ASSERT_EQUAL_size_t(flight_limits::kIataSize - 1, strlen(g_route.origin_iata));
-    TEST_ASSERT_EQUAL_STRING("XYZ", g_route.destination_iata);
-}
-
-/**
- * @brief A flightroute with no airports still counts as a route; the airport fields are empty.
- */
-void test_missing_airports_are_empty() {
-    const char kJson[] = R"({"response":{"flightroute":{"airline":{"name":"Acme Air"},"origin":null}}})";
-
-    TEST_ASSERT_TRUE(parse_adsbdb_route(kJson, strlen(kJson), &g_route));
-
-    TEST_ASSERT_EQUAL_STRING("Acme Air", g_route.airline);
-    TEST_ASSERT_EQUAL_STRING("", g_route.origin_iata);
-}
-
-/**
- * @brief Null pointers are rejected, not dereferenced.
- */
-void test_null_arguments_fail() {
-    TEST_ASSERT_FALSE(parse_adsbdb_route(nullptr, 0, &g_route));
-    TEST_ASSERT_FALSE(parse_adsbdb_route("{}", 2, nullptr));
+    TEST_ASSERT_FALSE(parse_adsbdb_airline(R"({"response":"unknown airline"})", 30, &airline));
+    TEST_ASSERT_EQUAL_STRING("", airline.name);
+    TEST_ASSERT_FALSE(parse_adsbdb_airline(R"({"response":[]})", 15, &airline));
+    TEST_ASSERT_FALSE(parse_adsbdb_airline(nullptr, 0, &airline));
+    TEST_ASSERT_FALSE(parse_adsbdb_airline("{}", 2, nullptr));
 }
 
 /**
@@ -177,49 +116,16 @@ void test_unknown_aircraft_is_not_a_record() {
 }
 
 /**
- * @brief Both airports' positions are read, for the route check.
- */
-void test_parses_airport_positions() {
-    load("adsbdb_callsign_dal1132.json");
-
-    TEST_ASSERT_TRUE(parse_adsbdb_route(g_json, g_len, &g_route));
-
-    TEST_ASSERT_TRUE(g_route.has_airports);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 42.3643f, g_route.origin_lat_deg);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, -71.0052f, g_route.origin_lon_deg);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, 33.6367f, g_route.destination_lat_deg);
-    TEST_ASSERT_FLOAT_WITHIN(0.001f, -84.4281f, g_route.destination_lon_deg);
-}
-
-/**
- * @brief An airport without coordinates means the route can't be checked.
- */
-void test_missing_position_means_no_airports() {
-    const char kJson[] = R"({"response":{"flightroute":{"origin":{"iata_code":"AAA","latitude":1.0,)"
-                         R"("longitude":2.0},"destination":{"iata_code":"BBB"}}}})";
-
-    TEST_ASSERT_TRUE(parse_adsbdb_route(kJson, strlen(kJson), &g_route));
-
-    TEST_ASSERT_FALSE(g_route.has_airports);
-}
-
-/**
  * @brief Test runner entry point.
  *
  * @return The number of failed tests (0 means every test passed).
  */
 int main() {
     UNITY_BEGIN();
-    RUN_TEST(test_parses_full_route);
-    RUN_TEST(test_null_airline_is_empty);
-    RUN_TEST(test_unknown_callsign_is_not_a_route);
-    RUN_TEST(test_malformed_json_fails);
-    RUN_TEST(test_long_text_is_truncated);
-    RUN_TEST(test_missing_airports_are_empty);
-    RUN_TEST(test_null_arguments_fail);
+    RUN_TEST(test_parses_airline);
+    RUN_TEST(test_long_airline_name_is_cut);
+    RUN_TEST(test_not_an_airline);
     RUN_TEST(test_parses_aircraft);
-    RUN_TEST(test_parses_airport_positions);
-    RUN_TEST(test_missing_position_means_no_airports);
     RUN_TEST(test_long_maker_is_dropped);
     RUN_TEST(test_unknown_aircraft_is_not_a_record);
     return UNITY_END();

@@ -43,12 +43,12 @@ constexpr size_t kOwnerSize = 32 + 1;
 /**
  * @brief Where a flight is going and who operates it, looked up by callsign.
  *
- * Not part of the ADS-B broadcast: it comes from a separate route database (adsbdb), so it is
- * often missing, and any text field may be empty.
+ * Not part of the ADS-B broadcast: the airports come from the VRS route files and the airline
+ * from adsbdb, so it is often missing, and any text field may be empty.
  */
 struct FlightRoute {
-    bool known;                                       ///< True if a route record was found.
-    bool checked;                                     ///< True once adsbdb has answered, found or not.
+    bool known;                                       ///< True if the airports below were filled in.
+    bool checked;                                     ///< True once it is certain whether there is an airline.
     char airline[flight_limits::kAirlineSize];        ///< Operating airline; "" if not listed.
     char origin_iata[flight_limits::kIataSize];       ///< Departure airport code; "" if unknown.
     char destination_iata[flight_limits::kIataSize];  ///< Arrival airport code; "" if unknown.

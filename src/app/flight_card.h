@@ -3,10 +3,12 @@
 
 /**
  * @file flight_card.h
- * @brief The screen that shows one aircraft: callsign, altitude, speed, heading, distance.
+ * @brief The "Night sky" screen that shows one aircraft.
  *
- * Built once with flight_card_create(), then refilled with flight_card_show() each time the
- * carousel moves. Hardware-independent: only LVGL.
+ * Top to bottom: callsign and airline with a distance badge; a route tile; altitude, speed and
+ * heading tiles; aircraft type and card counter; then the gear button, the location name and
+ * the tap hint. Fonts and spacing come from the display size. Built once with
+ * flight_card_create(), then refilled with flight_card_show(). Hardware-independent: only LVGL.
  */
 #pragma once
 
@@ -20,6 +22,7 @@
 namespace units {
 
 constexpr double kFeetPerMetre = 3.28084;  ///< Aviation altitudes are in feet.
+constexpr double kMilesPerKm = 0.621371;   ///< For distances shown in miles.
 constexpr double kKnotsPerMps = 1.943844;  ///< Aviation speeds are in knots.
 
 }  // namespace units
@@ -28,48 +31,79 @@ constexpr double kKnotsPerMps = 1.943844;  ///< Aviation speeds are in knots.
  * @brief Handles to the card's widgets, returned instead of kept in globals.
  */
 struct FlightCardHandles {
-    lv_obj_t* root;      ///< Full-size container. Tap target: the app listens for clicks on it.
-    lv_obj_t* callsign;  ///< Callsign, the card's title.
-    lv_obj_t* airline;   ///< Airline name; blank when unknown.
-    lv_obj_t* route;     ///< "BOS > ATL", or "Unknown route".
-    lv_obj_t* aircraft;  ///< Aircraft type; blank when unknown.
-    lv_obj_t* stats;     ///< Row holding altitude, speed and heading with their captions.
-    lv_obj_t* altitude;  ///< Altitude in feet.
-    lv_obj_t* speed;     ///< Ground speed in knots.
-    lv_obj_t* heading;   ///< Heading in degrees.
-    lv_obj_t* distance;  ///< Distance from the viewer in km.
-    lv_obj_t* position;  ///< "n / total" card counter.
-    lv_obj_t* hint;      ///< "Tap for next" hint.
+    lv_obj_t* root;           ///< Full-size container. Tap target: the app listens for clicks on it.
+    lv_obj_t* callsign;       ///< Callsign, the card's title; also the "no flights" message.
+    lv_obj_t* airline;        ///< Airline name or "Private: <owner>"; blank when unknown.
+    lv_obj_t* badge;          ///< Top-right tile holding the two labels below.
+    lv_obj_t* distance;       ///< Distance from the viewer, e.g. "12.3".
+    lv_obj_t* distance_unit;  ///< "km NW": unit and the direction to look.
+    lv_obj_t* route_tile;     ///< Tile holding the route or "Unknown route".
+    lv_obj_t* origin;         ///< Departure airport code.
+    lv_obj_t* plane;          ///< Plane icon between the two codes.
+    lv_obj_t* destination;    ///< Arrival airport code.
+    lv_obj_t* route_unknown;  ///< "Unknown route", shown instead of the three above.
+    lv_obj_t* stats;          ///< Row of the altitude, speed and heading tiles.
+    lv_obj_t* altitude;       ///< Altitude in feet.
+    lv_obj_t* speed;          ///< Ground speed in knots.
+    lv_obj_t* heading_arrow;  ///< Arrow pointing where the aircraft is flying.
+    lv_obj_t* heading;        ///< Compass point the aircraft is flying, e.g. "NE".
+    lv_obj_t* details;        ///< Row of the aircraft type and card counter.
+    lv_obj_t* aircraft;       ///< Aircraft type; blank when unknown.
+    lv_obj_t* position;       ///< "n / total" card counter.
+    lv_obj_t* gear;           ///< Settings button. Its taps do not reach the root.
+    lv_obj_t* pin;            ///< Map pin icon beside the location name.
+    lv_obj_t* location;       ///< Name of the place being watched from.
+    lv_obj_t* hint;           ///< "Tap for next"; blank when there are no flights.
+    bool miles;               ///< Distances in miles; set with flight_card_set_units().
 };
 
 /**
  * @brief Builds an empty flight card filling @p parent.
  *
- * @pre lv_init() has been called and a display exists.
+ * @pre lv_init() has been called and a display exists. Its size picks the fonts and spacing.
  * @param parent  Object to build the card in, usually lv_screen_active().
  * @return Handles to the card's widgets. All labels start empty.
  */
 FlightCardHandles flight_card_create(lv_obj_t* parent);
 
 /**
+ * @brief Sets the location name in the bottom row. It stays until set again.
+ *
+ * @param card  Card from flight_card_create().
+ * @param name  Name to show; cut short with "..." if it doesn't fit. Only characters in
+ *              LVGL's built-in fonts (plain ASCII) can be drawn.
+ */
+void flight_card_set_location(const FlightCardHandles& card, const char* name);
+
+/**
+ * @brief Chooses km or miles for the distance. Takes effect at the next flight_card_show().
+ *
+ * @param card   Card from flight_card_create().
+ * @param miles  True for miles.
+ */
+void flight_card_set_units(FlightCardHandles& card, bool miles);
+
+/**
  * @brief Fills the card with one aircraft.
  *
  * Converts altitude to feet and speed to knots, rounds to whole numbers, and shows "--" for
  * values the aircraft didn't report. The airline line is blank until the flight's route has been
- * looked up. The route line says "Unknown route" until a route that fits the aircraft's
+ * looked up. The route tile says "Unknown route" until a route that fits the aircraft's
  * position is known. A flight with no airline shows "Private: <registered owner>".
  *
  * @param card         Card from flight_card_create().
  * @param flight       Aircraft to show.
  * @param distance_km  Distance from the viewer, in km (NaN if unknown).
+ * @param bearing_deg  Direction from the viewer to the aircraft, degrees clockwise from north
+ *                     (NaN if unknown).
  * @param index        0-based position of this aircraft in the list.
  * @param count        Number of aircraft in the list.
  */
 void flight_card_show(const FlightCardHandles& card, const Flight& flight, double distance_km,
-                      size_t index, size_t count);
+                      double bearing_deg, size_t index, size_t count);
 
 /**
- * @brief Shows the "no flights" message and clears every other line.
+ * @brief Shows the "no flights" message, leaving only the gear and location below it.
  *
  * @param card  Card from flight_card_create().
  */

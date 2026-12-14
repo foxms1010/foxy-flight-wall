@@ -12,7 +12,6 @@
 #include <cstdio>   // snprintf
 #include <cstring>  // strncpy, memset
 
-#include "app/flight.h"
 #include "app/route_cache.h"
 
 /** Entry lifetime used in these tests, in ms. */
@@ -22,22 +21,21 @@ constexpr uint32_t kTtl = 10000;
 constexpr uint32_t kStart = 5000;
 
 /**
- * @brief Builds a known route with a recognisable airline.
+ * @brief Builds a two-stop record with a recognisable first airport.
  *
- * @param airline  Airline name to store.
- * @return The route.
+ * @param origin  Airport code of the first stop.
+ * @return The record.
  */
-static FlightRoute make_route(const char* airline) {
-    FlightRoute r{};
-    r.known = true;
-    strncpy(r.airline, airline, sizeof(r.airline) - 1);
-    strncpy(r.origin_iata, "BOS", sizeof(r.origin_iata) - 1);
-    strncpy(r.destination_iata, "ATL", sizeof(r.destination_iata) - 1);
+static RouteRecord make_route(const char* origin) {
+    RouteRecord r{};
+    r.stop_count = 2;
+    strncpy(r.stops[0].iata, origin, sizeof(r.stops[0].iata) - 1);
+    strncpy(r.stops[1].iata, "ATL", sizeof(r.stops[1].iata) - 1);
     return r;
 }
 
 static RouteCache g_cache(kTtl);  ///< Cache under test, recreated by setUp().
-static FlightRoute g_out;         ///< Output route.
+static RouteRecord g_out;         ///< Output record.
 
 void setUp() {
     g_cache = RouteCache(kTtl);
@@ -57,13 +55,12 @@ void test_empty_cache_misses() {
  * @brief A stored route comes back with its data.
  */
 void test_known_route_is_returned() {
-    g_cache.put_known("DAL1132", make_route("Delta Air Lines"), kStart);
+    g_cache.put_known("DAL1132", make_route("BOS"), kStart);
 
     TEST_ASSERT_TRUE(CacheResult::kKnown == g_cache.get("DAL1132", kStart + 1, &g_out));
 
-    TEST_ASSERT_TRUE(g_out.known);
-    TEST_ASSERT_EQUAL_STRING("Delta Air Lines", g_out.airline);
-    TEST_ASSERT_EQUAL_STRING("BOS", g_out.origin_iata);
+    TEST_ASSERT_EQUAL_UINT8(2, g_out.stop_count);
+    TEST_ASSERT_EQUAL_STRING("BOS", g_out.stops[0].iata);
 }
 
 /**
@@ -74,15 +71,15 @@ void test_unknown_is_remembered() {
 
     TEST_ASSERT_TRUE(CacheResult::kUnknown == g_cache.get("N153CJ", kStart + 1, &g_out));
 
-    TEST_ASSERT_FALSE(g_out.known);
-    TEST_ASSERT_EQUAL_STRING("", g_out.airline);
+    TEST_ASSERT_EQUAL_UINT8(0, g_out.stop_count);
+    TEST_ASSERT_EQUAL_STRING("", g_out.stops[0].iata);
 }
 
 /**
  * @brief Other callsigns are not affected by an entry.
  */
 void test_callsigns_are_independent() {
-    g_cache.put_known("DAL1132", make_route("Delta Air Lines"), kStart);
+    g_cache.put_known("DAL1132", make_route("BOS"), kStart);
 
     TEST_ASSERT_TRUE(CacheResult::kMiss == g_cache.get("UAL2294", kStart, &g_out));
 }
@@ -91,7 +88,7 @@ void test_callsigns_are_independent() {
  * @brief An entry is valid until the TTL is up: 1 ms before is a hit, the TTL itself a miss.
  */
 void test_entries_expire() {
-    g_cache.put_known("DAL1132", make_route("Delta Air Lines"), kStart);
+    g_cache.put_known("DAL1132", make_route("BOS"), kStart);
 
     TEST_ASSERT_TRUE(CacheResult::kKnown == g_cache.get("DAL1132", kStart + kTtl - 1, &g_out));
     TEST_ASSERT_TRUE(CacheResult::kMiss == g_cache.get("DAL1132", kStart + kTtl, &g_out));
@@ -111,7 +108,7 @@ void test_unknown_expires() {
  */
 void test_put_replaces_existing() {
     g_cache.put_unknown("DAL1132", kStart);
-    g_cache.put_known("DAL1132", make_route("Delta Air Lines"), kStart + 100);
+    g_cache.put_known("DAL1132", make_route("BOS"), kStart + 100);
 
     TEST_ASSERT_TRUE(CacheResult::kKnown == g_cache.get("DAL1132", kStart + 200, &g_out));
 
@@ -126,10 +123,10 @@ void test_full_cache_evicts_oldest() {
     char name[16];
     for (size_t i = 0; i < RouteCache::kCapacity; ++i) {
         snprintf(name, sizeof(name), "CS%u", static_cast<unsigned>(i));
-        g_cache.put_known(name, make_route("Airline"), kStart + static_cast<uint32_t>(i));  // CS0 oldest
+        g_cache.put_known(name, make_route("CDG"), kStart + static_cast<uint32_t>(i));  // CS0 oldest
     }
 
-    g_cache.put_known("NEWEST", make_route("Airline"), kStart + 1000);  // cache is full: evicts CS0
+    g_cache.put_known("NEWEST", make_route("CDG"), kStart + 1000);  // cache is full: evicts CS0
 
     TEST_ASSERT_TRUE(CacheResult::kMiss == g_cache.get("CS0", kStart + 1001, &g_out));
     TEST_ASSERT_TRUE(CacheResult::kKnown == g_cache.get("CS1", kStart + 1001, &g_out));
@@ -141,7 +138,7 @@ void test_full_cache_evicts_oldest() {
  */
 void test_survives_clock_wrap() {
     const uint32_t near_wrap = UINT32_MAX - 1000;
-    g_cache.put_known("DAL1132", make_route("Delta Air Lines"), near_wrap);
+    g_cache.put_known("DAL1132", make_route("BOS"), near_wrap);
 
     TEST_ASSERT_TRUE(CacheResult::kKnown == g_cache.get("DAL1132", near_wrap + kTtl - 1, &g_out));  // wraps past 0
     TEST_ASSERT_TRUE(CacheResult::kMiss == g_cache.get("DAL1132", near_wrap + kTtl, &g_out));

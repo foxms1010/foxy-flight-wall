@@ -30,6 +30,7 @@ constexpr size_t kDrawBufAlign = 64;
 uint32_t s_tick_ms = 0;          ///< What hal_get_tick_ms() returns.
 uint64_t s_total_slept_ms = 0;   ///< Sum of every hal_sleep_ms() argument.
 bool s_init_fails = false;       ///< When true, init fails without creating anything.
+int s_brightness_pct = -1;      ///< Last hal_set_brightness(), or -1.
 int s_init_calls = 0;            ///< hal_init_display_and_input() calls since the last reset.
 lv_point_t s_pointer{0, 0};      ///< Position the pointer reports.
 bool s_pointer_pressed = false;  ///< Pressed state the pointer reports.
@@ -132,6 +133,7 @@ void fake_hal_reset() {
     s_total_slept_ms = 0;
     s_init_fails = false;
     s_init_calls = 0;
+    s_brightness_pct = -1;
     s_pointer = {0, 0};
     s_pointer_pressed = false;
 }
@@ -156,3 +158,8 @@ void fake_hal_set_pointer(int32_t x, int32_t y, bool pressed) {
     s_pointer = {x, y};
     s_pointer_pressed = pressed;
 }
+
+/** Records the brightness for fake_hal_brightness_pct(). */
+void hal_set_brightness(uint8_t percent) { s_brightness_pct = percent; }
+
+int fake_hal_brightness_pct() { return s_brightness_pct; }

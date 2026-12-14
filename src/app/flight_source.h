@@ -18,12 +18,21 @@
 #include <cstddef>  // size_t
 
 #include "app/flight.h"
+#include "app/address_book.h"
+#include "app/geo.h"
 
 /** What poll() found. */
 enum class FetchStatus {
     kNothingNew,  ///< No refresh has finished since the last poll() (or none was requested).
     kUpdated,     ///< A refresh finished; the new flight list was written to the caller's array.
     kFailed,      ///< A refresh finished with an error (for example no network). Keep the old list.
+};
+
+/** Where to look for aircraft, and over which network. */
+struct SearchSettings {
+    GeoPoint observer;  ///< Centre of the search; distances are measured from here.
+    double radius_km;   ///< How far out to look.
+    int network;        ///< Which saved network to use, or -1 for any.
 };
 
 /** Supplies lists of aircraft. See the file comment for the two-step request/poll design. */
@@ -38,6 +47,30 @@ public:
      * one. The result is collected with poll().
      */
     virtual void request_refresh() = 0;
+
+    /**
+     * @brief Changes where to look. Applies to refreshes finished from now on.
+     *
+     * Sources with fixed data (the demo) ignore it.
+     *
+     * @param settings  The new search.
+     */
+    virtual void configure(const SearchSettings& settings) { (void)settings; }
+
+    /**
+     * @brief Gives the source the networks it may join, in the order SearchSettings::network
+     *        refers to them. Sources without a network ignore it.
+     *
+     * @param networks  Copy what is needed: the array may change after the call.
+     * @param count     Number of entries.
+     */
+    virtual void set_networks(const NetworkEntry* networks, size_t count) {
+        (void)networks;
+        (void)count;
+    }
+
+    /** @return Index of the saved network in use, or -1 if not known. */
+    virtual int connected_network() const { return -1; }
 
     /**
      * @brief Collects the result of a finished refresh, if there is one.

@@ -11,6 +11,8 @@
 #include <cstdint>  // uint32_t
 
 #include "app/geo.h"  // GeoPoint
+#include "app/address_book.h"  // AddressBook, SettingsStore
+#include "app/network_scanner.h"
 
 class FlightSource;  // defined in flight_source.h; callers that provide one include that header
 
@@ -41,7 +43,7 @@ constexpr uint32_t kPollIntervalMs = 30000;
  * size of the search area; a radius this size stays in the cheapest tier (under 25 square
  * degrees) at any latitude the app is likely to run.
  */
-constexpr double kSearchRadiusKm = 30.0;
+constexpr double kSearchRadiusKm = settings_cfg::kDefaultRadiusKm;
 
 /**
  * How many new routes, and separately how many new aircraft, one refresh may look up on adsbdb. The first lookup of a batch pays
@@ -78,6 +80,16 @@ constexpr size_t kMaxFlights = 64;
 void app_set_observer(GeoPoint observer);
 
 /**
+ * @brief Sets the name of the place being watched from, shown on the card. Call before
+ *        app_setup().
+ *
+ * Without this call the card shows the demo location's name, matching the demo viewer.
+ *
+ * @param name  Plain ASCII text. Must stay alive for as long as the app runs.
+ */
+void app_set_location_name(const char* name);
+
+/**
  * @brief Chooses where flights come from. Call before app_setup().
  *
  * Without this call the app uses the built-in demo data. A platform with live data, or a test
@@ -87,6 +99,27 @@ void app_set_observer(GeoPoint observer);
  *                to the demo data.
  */
 void app_use_flight_source(FlightSource* source);
+
+/**
+ * @brief Gives the app somewhere to keep settings, and the entries to start with. Call before
+ *        app_setup().
+ *
+ * The seed is used until an entry is changed on screen; from then on the saved book is used.
+ * Without a seed the only location is the one from app_set_observer() and
+ * app_set_location_name().
+ *
+ * @param prefs_store  Where the choices are kept, or nullptr. Must outlive the app.
+ * @param book_store   Where edited entries are kept, or nullptr. Must outlive the app.
+ * @param seed         Preloaded networks and locations, or nullptr. Must outlive the app.
+ */
+void app_use_settings(SettingsStore* prefs_store, SettingsStore* book_store, const AddressBook* seed);
+
+/**
+ * @brief Chooses how "Add a network" finds networks. Call before app_setup().
+ *
+ * @param scanner  Scanner, or nullptr to only type names. Must outlive the app.
+ */
+void app_use_network_scanner(NetworkScanner* scanner);
 
 /**
  * @brief Starts LVGL, brings up the display and input through the HAL, and builds the UI.

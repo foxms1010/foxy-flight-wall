@@ -65,3 +65,6 @@ bool hal_init_display_and_input() {
     }
     return true;
 }
+
+/** A desktop window has no backlight to dim. */
+void hal_set_brightness(uint8_t /*percent*/) {}

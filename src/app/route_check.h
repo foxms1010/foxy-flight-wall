@@ -14,6 +14,7 @@
 
 #include "app/flight.h"
 #include "app/geo.h"
+#include "app/route_record.h"
 
 /** How far off the direct line an aircraft may be and still believe its route. */
 namespace route_check_cfg {
@@ -41,3 +42,18 @@ constexpr double kMinDirectKm = 50.0;
  *         positions, or an unknown aircraft position, can't be checked and returns true.
  */
 bool route_fits(const FlightRoute& route, GeoPoint position);
+
+/**
+ * @brief Fills a flight's origin and destination with the leg of @p record it is flying.
+ *
+ * The leg that fits the position (route_fits()) is chosen. If several do, as on an
+ * out-and-back route, it is the one whose destination is nearest the heading; with no heading
+ * the route is left empty rather than guessed. If none fits, the first leg is filled in, and
+ * route_fits() then rejects it.
+ *
+ * @param record       Remembered route. Nothing is changed if it has fewer than 2 stops.
+ * @param position     Where the aircraft is.
+ * @param heading_deg  Which way it is flying, or NaN.
+ * @param route        Receives the leg. Its airline and checked fields are not touched.
+ */
+void apply_route(const RouteRecord& record, GeoPoint position, float heading_deg, FlightRoute* route);

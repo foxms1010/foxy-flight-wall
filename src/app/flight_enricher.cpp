@@ -3,23 +3,45 @@
 
 /**
  * @file flight_enricher.cpp
- * @brief Route enrichment: apply remembered routes, and fill the cache with a lookup budget.
+ * @brief Enrichment: apply remembered answers, and fill the caches with a lookup budget.
  *        See flight_enricher.h.
  */
 #include "app/flight_enricher.h"
 
+#include <cstring>  // memcpy
+
 #include "app/flight_list.h"  // is_shown, flight_position
+#include "app/route_check.h"  // apply_route
 
 namespace {
 
 /**
- * @brief Whether a flight is a candidate for route lookup: it gets a card and has a callsign.
+ * @brief Whether a flight can have a route and an airline: it gets a card and has an airline
+ *        callsign.
  *
  * @param flight  Aircraft to check.
  * @return True if worth asking about.
  */
 bool wants_route(const Flight& flight) {
-    return is_shown(flight) && flight.callsign[0] != '\0';
+    return is_shown(flight) && is_airline_callsign(flight.callsign);
+}
+
+/** The three-letter airline code at the start of an airline callsign, as a cache key. */
+struct AirlineCode {
+    char text[route_cfg::kAirlineCodeSize];  ///< The code.
+    operator const char*() const { return text; }
+};
+
+/**
+ * @brief Takes the airline code from a flight's callsign.
+ *
+ * @param flight  A flight with an airline callsign.
+ * @return Its code.
+ */
+AirlineCode airline_code(const Flight& flight) {
+    AirlineCode code{};
+    memcpy(code.text, flight.callsign, sizeof(code.text) - 1);
+    return code;
 }
 
 /**
@@ -37,20 +59,31 @@ bool wants_aircraft(const Flight& flight) {
 /**
  * @brief Stores the collaborators and settings. No requests until fill_cache().
  */
-FlightEnricher::FlightEnricher(AdsbdbClient& client, RouteCache& cache, AircraftCache& aircraft_cache,
+FlightEnricher::FlightEnricher(VrsClient& routes, AdsbdbClient& adsbdb, RouteCache& route_cache,
+                               AirlineCache& airline_cache, AircraftCache& aircraft_cache,
                                size_t max_lookups_per_pass, GeoPoint observer)
-    : client_(client), cache_(cache), aircraft_cache_(aircraft_cache), max_lookups_(max_lookups_per_pass),
-      observer_(observer) {}
+    : routes_(routes), adsbdb_(adsbdb), route_cache_(route_cache), airline_cache_(airline_cache),
+      aircraft_cache_(aircraft_cache), max_lookups_(max_lookups_per_pass), observer_(observer) {}
 
 /**
- * @brief Copies remembered routes and aircraft into the flights. See flight_enricher.h.
+ * @brief Copies remembered answers into the flights. See flight_enricher.h.
  */
 void FlightEnricher::apply_cached(Flight* flights, size_t count, uint32_t now_ms) {
     for (size_t i = 0; i < count; ++i) {
         Flight& flight = flights[i];
         if (wants_route(flight)) {
-            const CacheResult result = cache_.get(flight.callsign, now_ms, &flight.route);
+            RouteRecord record{};
+            if (route_cache_.get(flight.callsign, now_ms, &record) == CacheResult::kKnown) {
+                apply_route(record, flight_position(flight), flight.heading_deg, &flight.route);
+            }
+            AirlineInfo airline{};
+            const CacheResult result = airline_cache_.get(airline_code(flight), now_ms, &airline);
+            if (result == CacheResult::kKnown) {
+                memcpy(flight.route.airline, airline.name, sizeof(flight.route.airline));
+            }
             flight.route.checked = (result != CacheResult::kMiss);  // answered, found or not
+        } else if (is_shown(flight)) {
+            flight.route.checked = true;  // not an airline flight: there is nothing to ask
         }
         if (wants_aircraft(flight)) {
             aircraft_cache_.get(flight.icao24, now_ms, &flight.aircraft);  // fills it on a hit
@@ -92,48 +125,60 @@ const Flight* FlightEnricher::closest_miss(const Flight* flights, size_t count, 
 }
 
 /**
- * @brief Looks up the closest unremembered routes, then aircraft, within the budget.
- *        See flight_enricher.h.
+ * @brief Looks up one kind of thing, closest flights first, within the budget.
  *
  * The "closest uncached" search runs once per lookup, so the cost is (lookups x flights), a
  * few hundred operations: nothing next to one HTTPS request.
+ *
+ * @param flights  Flights to choose from.
+ * @param count    Number of entries in @p flights.
+ * @param now_ms   Current time.
+ * @param cache    Where answers of this kind are remembered.
+ * @param wants    Which flights can be looked up.
+ * @param key      The flight's key in @p cache.
+ * @param lookup   Asks the service about a key and fills in the answer.
+ * @return False if a lookup failed, so the service shouldn't be asked anything more now.
  */
-void FlightEnricher::fill_cache(const Flight* flights, size_t count, uint32_t now_ms) {
-    const auto callsign = [](const Flight& f) -> const char* { return f.callsign; };
+template <typename Cache, typename Value, typename Key, typename Lookup>
+bool FlightEnricher::fill(const Flight* flights, size_t count, uint32_t now_ms, Cache& cache,
+                          bool (*wants)(const Flight&), Key key, Lookup lookup) {
     for (size_t lookups = 0; lookups < max_lookups_; ++lookups) {
-        const Flight* next = closest_miss<RouteCache, FlightRoute>(flights, count, now_ms, cache_, wants_route,
-                                                                   callsign);
+        const Flight* next = closest_miss<Cache, Value>(flights, count, now_ms, cache, wants, key);
         if (next == nullptr) {
             break;
         }
-        FlightRoute route{};
-        const LookupResult result = client_.lookup(next->callsign, &route);
+        Value value{};
+        const LookupResult result = lookup(key(*next), &value);
         if (result == LookupResult::kFailed) {
-            return;  // the service isn't answering: stop now, and retry on the next pass
+            return false;
         }
         if (result == LookupResult::kFound) {
-            cache_.put_known(next->callsign, route, now_ms);
+            cache.put_known(key(*next), value, now_ms);
         } else {
-            cache_.put_unknown(next->callsign, now_ms);  // remember, so it isn't asked again
+            cache.put_unknown(key(*next), now_ms);  // remember, so it isn't asked again
         }
     }
+    return true;
+}
 
+/**
+ * @brief Looks up unremembered routes, then airlines, then aircraft. See flight_enricher.h.
+ */
+void FlightEnricher::fill_cache(const Flight* flights, size_t count, uint32_t now_ms) {
+    const auto callsign = [](const Flight& f) -> const char* { return f.callsign; };
     const auto icao24 = [](const Flight& f) -> const char* { return f.icao24; };
-    for (size_t lookups = 0; lookups < max_lookups_; ++lookups) {
-        const Flight* next = closest_miss<AircraftCache, AircraftInfo>(flights, count, now_ms, aircraft_cache_,
-                                                                       wants_aircraft, icao24);
-        if (next == nullptr) {
-            return;
-        }
-        AircraftInfo info{};
-        const LookupResult result = client_.lookup_aircraft(next->icao24, &info);
-        if (result == LookupResult::kFailed) {
-            return;
-        }
-        if (result == LookupResult::kFound) {
-            aircraft_cache_.put_known(next->icao24, info, now_ms);
-        } else {
-            aircraft_cache_.put_unknown(next->icao24, now_ms);
-        }
+
+    fill<RouteCache, RouteRecord>(flights, count, now_ms, route_cache_, wants_route, callsign,
+                                  [this](const char* key, RouteRecord* out) { return routes_.lookup(key, out); });
+
+    // Airlines and aircraft are both on adsbdb: if it stops answering, leave it alone.
+    const bool answering = fill<AirlineCache, AirlineInfo>(
+        flights, count, now_ms, airline_cache_, wants_route, airline_code,
+        [this](const char* key, AirlineInfo* out) { return adsbdb_.lookup_airline(key, out); });
+    if (!answering) {
+        return;
     }
+    fill<AircraftCache, AircraftInfo>(
+        flights, count, now_ms, aircraft_cache_, wants_aircraft, icao24,
+        [this](const char* key, AircraftInfo* out) { return adsbdb_.lookup_aircraft(key, out); });
 }

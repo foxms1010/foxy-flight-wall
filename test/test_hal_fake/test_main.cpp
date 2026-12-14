@@ -126,6 +126,13 @@ void test_pointer_reports_set_state() {
     TEST_ASSERT_EQUAL(LV_INDEV_STATE_PRESSED, lv_indev_get_state(indev));
 }
 
+/** Brightness is remembered so tests can check it. */
+void test_brightness_is_recorded() {
+    hal_set_brightness(40);
+
+    TEST_ASSERT_EQUAL_INT(40, fake_hal_brightness_pct());
+}
+
 /**
  * @brief Test runner entry point. Each RUN_TEST call is wrapped in setUp() and tearDown().
  *
@@ -140,5 +147,6 @@ int main() {
     RUN_TEST(test_init_creates_pointer_on_display);
     RUN_TEST(test_failed_init_creates_nothing);
     RUN_TEST(test_pointer_reports_set_state);
+    RUN_TEST(test_brightness_is_recorded);
     return UNITY_END();
 }

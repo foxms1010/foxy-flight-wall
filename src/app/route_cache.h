@@ -9,6 +9,7 @@
 
 #include "app/flight.h"
 #include "app/lookup_cache.h"
+#include "app/route_record.h"
 
-/** A small, fixed-capacity cache of FlightRoute by callsign. */
-using RouteCache = LookupCache<FlightRoute, flight_limits::kCallsignSize>;
+/** A small, fixed-capacity cache of routes by callsign. */
+using RouteCache = LookupCache<RouteRecord, flight_limits::kCallsignSize>;

@@ -20,4 +20,10 @@ constexpr int32_t kDisplayWidth = 320;
 /** Height of the headless test display, in pixels. */
 constexpr int32_t kDisplayHeight = 240;
 
+/** Width of the large (800x480) screen that layout tests also build the card on. */
+constexpr int32_t kLargeDisplayWidth = 800;
+
+/** Height of the large screen. */
+constexpr int32_t kLargeDisplayHeight = 480;
+
 }  // namespace platform_cfg

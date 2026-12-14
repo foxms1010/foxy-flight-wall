@@ -96,6 +96,27 @@ void test_box_wider_in_longitude_at_60_north() {
 }
 
 /**
+ * @brief Each of the eight points covers 45 degrees centred on its direction: 0 = N, 2 = E.
+ */
+void test_compass_index() {
+    TEST_ASSERT_EQUAL_size_t(0, geo::compass_index(0.0));
+    TEST_ASSERT_EQUAL_size_t(0, geo::compass_index(22.4));
+    TEST_ASSERT_EQUAL_size_t(1, geo::compass_index(22.6));
+    TEST_ASSERT_EQUAL_size_t(2, geo::compass_index(90.0));
+    TEST_ASSERT_EQUAL_size_t(4, geo::compass_index(180.0));
+    TEST_ASSERT_EQUAL_size_t(7, geo::compass_index(315.0));
+    TEST_ASSERT_EQUAL_size_t(0, geo::compass_index(350.0));  // wraps back to north
+}
+
+/**
+ * @brief Angles outside 0-360 still land on the right point.
+ */
+void test_compass_index_out_of_range() {
+    TEST_ASSERT_EQUAL_size_t(6, geo::compass_index(-90.0));
+    TEST_ASSERT_EQUAL_size_t(2, geo::compass_index(450.0));
+}
+
+/**
  * @brief Test runner entry point.
  *
  * @return The number of failed tests (0 means every test passed).
@@ -109,5 +130,7 @@ int main() {
     RUN_TEST(test_bearing_compass_points);
     RUN_TEST(test_box_around_equator);
     RUN_TEST(test_box_wider_in_longitude_at_60_north);
+    RUN_TEST(test_compass_index);
+    RUN_TEST(test_compass_index_out_of_range);
     return UNITY_END();
 }

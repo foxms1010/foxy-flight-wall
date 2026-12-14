@@ -9,6 +9,7 @@
 
 #include <cstring>  // strlen
 
+#include "app/demo_details.h"
 #include "app/demo_flights.h"
 #include "app/opensky_parser.h"
 
@@ -34,5 +35,6 @@ FetchStatus DemoFlightSource::poll(Flight* out, size_t max_flights, size_t* coun
 
     *count = parse_opensky_states(demo::kOpenSkyStatesJson, strlen(demo::kOpenSkyStatesJson), out,
                                   max_flights);
+    demo::add_sample_details(out, *count);  // routes and aircraft a live lookup would add
     return FetchStatus::kUpdated;
 }

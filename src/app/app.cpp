@@ -13,7 +13,7 @@
 
 #include <lvgl.h>
 
-#include <cstring>  // strcmp, strncpy
+#include <cstring>  // strcmp, strncpy, memcmp
 
 #include "app/carousel.h"
 #include "app/demo_flight_source.h"
@@ -25,17 +25,36 @@
 #include "app/geo.h"
 #include "app/hal.h"
 #include "app/interval_timer.h"
+#include "app/settings.h"
+#include "app/settings_screen.h"
+#include "app/strings.h"
 
 namespace {
+
+/** Milliseconds in a second. */
+constexpr uint32_t kMsPerSecond = 1000;
 
 FlightSource* s_override = nullptr;  ///< Source chosen with app_use_flight_source(), if any.
 DemoFlightSource s_demo;             ///< Built-in source, used when there is no override.
 FlightSource* s_source = nullptr;    ///< Source in use since app_setup().
 
+SettingsStore* s_store = nullptr;        ///< Where the choices are saved, if anywhere.
+SettingsStore* s_book_store = nullptr;   ///< Where edited entries are saved, if anywhere.
+const AddressBook* s_seed = nullptr;     ///< Preloaded entries from app_use_settings().
+NetworkScanner* s_scanner = nullptr;     ///< For "Add a network".
+AddressBook s_book{};                    ///< Saved networks and locations in use.
+BookView s_view{};                       ///< s_book as lists.
+bool s_book_changed = false;             ///< Set by the settings screens.
+UserPrefs s_prefs{};                     ///< The viewer's choices, edited by the settings screens.
+UserPrefs s_saved_prefs{};               ///< The choices as last applied, to spot changes.
+SearchSettings s_search{};               ///< What the source was last told.
+int s_connected = -1;                    ///< Last network the source reported.
+
 Flight s_flights[app_cfg::kMaxFlights];  ///< Airborne flights, closest first. Fixed block, no heap.
 size_t s_flight_count = 0;               ///< Valid entries in s_flights.
 GeoPoint s_observer_setting = demo::kObserver;  ///< Viewer position chosen with app_set_observer().
 GeoPoint s_observer{};                   ///< Where distances are measured from, fixed at app_setup().
+const char* s_location_name = strings::kDemoLocationName;  ///< Set with app_set_location_name().
 Carousel s_carousel{};                   ///< Which flight is showing, and since when.
 IntervalTimer s_poll_timer{};            ///< When to ask the source for fresh data.
 FlightCardHandles s_card{};              ///< The on-screen card.
@@ -49,7 +68,8 @@ void show_current() {
         return;
     }
     const Flight& flight = s_flights[s_carousel.index];
-    flight_card_show(s_card, flight, geo::distance_km(s_observer, flight_position(flight)),
+    const GeoPoint where = flight_position(flight);
+    flight_card_show(s_card, flight, geo::distance_km(s_observer, where), geo::bearing_deg(s_observer, where),
                      s_carousel.index, s_flight_count);
 }
 
@@ -64,6 +84,92 @@ void on_card_tap(lv_event_t* /*e*/) {
     if (carousel_next(s_carousel, hal_get_tick_ms())) {
         show_current();
     }
+}
+
+/**
+ * @brief Works out where to search from the choices, shows the location's name, and tells the
+ *        source if anything differs from what it was last told.
+ *
+ * @param force  Tell the source even if nothing changed.
+ * @return True if the place or radius changed, so the flights on screen are for the wrong area.
+ */
+bool update_search(bool force) {
+    const SavedLocation& where = s_view.lists.locations[active_location(s_view.lists, s_prefs, s_connected)];
+    const SearchSettings next{where.position, static_cast<double>(s_prefs.radius_km),
+                              network_index(s_view.lists, s_prefs)};
+    const bool moved = next.observer.lat_deg != s_search.observer.lat_deg ||
+                       next.observer.lon_deg != s_search.observer.lon_deg || next.radius_km != s_search.radius_km;
+    const bool changed = moved || next.network != s_search.network;
+    s_search = next;
+    s_observer = next.observer;
+    flight_card_set_location(s_card, where.name);
+    if (changed || force) {
+        s_source->configure(s_search);
+    }
+    return moved;
+}
+
+/**
+ * @brief Empties the list and asks for flights in the new area.
+ */
+void restart_flights() {
+    s_flight_count = 0;
+    carousel_reset(s_carousel, 0, s_carousel.interval_ms, hal_get_tick_ms());
+    show_current();
+    s_source->request_refresh();
+}
+
+void apply_source_result();
+
+/**
+ * @brief Applies and saves what was changed on the settings screens.
+ */
+void on_settings_closed() {
+    if (!s_book_changed && memcmp(&s_prefs, &s_saved_prefs, sizeof(s_prefs)) == 0) {
+        return;
+    }
+    s_saved_prefs = s_prefs;
+    if (s_store != nullptr) {
+        prefs_save(*s_store, s_prefs);
+    }
+    s_carousel.interval_ms = static_cast<uint32_t>(s_prefs.card_seconds) * kMsPerSecond;
+    flight_card_set_units(s_card, s_prefs.miles);
+
+    apply_source_result();  // collect any finished result first, so it can't arrive afterwards
+    if (s_book_changed) {
+        s_book_changed = false;
+        if (s_book_store != nullptr) {
+            if (s_seed != nullptr && memcmp(&s_book, s_seed, sizeof(s_book)) == 0) {
+                book_forget(*s_book_store);  // back to the preloaded entries, and follow them again
+            } else {
+                book_save(*s_book_store, s_book);
+            }
+        }
+        book_view(s_book, &s_view);
+        s_source->set_networks(s_book.networks, s_book.network_count);
+        s_connected = -1;  // positions in the list may have moved
+        update_search(true);
+        restart_flights();
+        return;
+    }
+    const int network_before = s_search.network;
+    if (update_search(false)) {
+        restart_flights();
+        return;
+    }
+    if (s_search.network != network_before) {
+        s_source->request_refresh();
+    }
+    show_current();  // redraw in the new units
+}
+
+/** Shows a brightness while it is being chosen. */
+void on_brightness(uint8_t percent) { hal_set_brightness(percent); }
+
+/** Gear tap: opens the settings screens. */
+void on_gear_tap(lv_event_t* /*e*/) {
+    settings_screen_open(SettingsContext{&s_book, &s_prefs, &s_book_changed, s_scanner, on_brightness,
+                                         on_settings_closed, s_seed});
 }
 
 /**
@@ -107,7 +213,7 @@ void apply_source_result() {
         carousel_replace(s_carousel, s_flight_count, index_of_aircraft(current));
     } else {
         // Nothing was showing before (or nothing is now): start fresh with a full interval.
-        carousel_reset(s_carousel, s_flight_count, app_cfg::kCardIntervalMs, hal_get_tick_ms());
+        carousel_reset(s_carousel, s_flight_count, s_carousel.interval_ms, hal_get_tick_ms());
     }
     show_current();
 }
@@ -122,11 +228,32 @@ void app_set_observer(GeoPoint observer) {
 }
 
 /**
+ * @brief Chooses the location name. See app.h.
+ */
+void app_set_location_name(const char* name) {
+    s_location_name = name;
+}
+
+/**
  * @brief Chooses the flight source. See app.h.
  */
 void app_use_flight_source(FlightSource* source) {
     s_override = source;
 }
+
+/**
+ * @brief Chooses storage and saved lists. See app.h.
+ */
+void app_use_settings(SettingsStore* prefs_store, SettingsStore* book_store, const AddressBook* seed) {
+    s_store = prefs_store;
+    s_book_store = book_store;
+    s_seed = seed;
+}
+
+/**
+ * @brief Chooses the network scanner. See app.h.
+ */
+void app_use_network_scanner(NetworkScanner* scanner) { s_scanner = scanner; }
 
 /**
  * @brief Starts LVGL and the hardware, then asks the source for the first flights.
@@ -145,14 +272,41 @@ bool app_setup() {
     }
 
     s_source = (s_override != nullptr) ? s_override : &s_demo;
-    s_observer = s_observer_setting;  // the demo viewer unless the platform set a real one
+    if (s_book_store == nullptr || !book_load(*s_book_store, &s_book)) {
+        if (s_seed != nullptr) {
+            memcpy(&s_book, s_seed, sizeof(s_book));  // byte for byte, so the two compare equal
+        } else {
+            s_book = book_empty();
+        }
+    }
+    if (s_book.location_count == 0) {  // no saved or preloaded location: the demo viewer unless set
+        LocationEntry here{};
+        strncpy(here.name, s_location_name, sizeof(here.name) - 1);
+        here.lat_deg = s_observer_setting.lat_deg;
+        here.lon_deg = s_observer_setting.lon_deg;
+        s_book.locations[0] = here;
+        s_book.location_count = 1;
+    }
+    book_view(s_book, &s_view);
+    s_book_changed = false;
+    s_prefs = (s_store != nullptr) ? prefs_load(*s_store) : prefs_defaults();
+    s_saved_prefs = s_prefs;
+    hal_set_brightness(s_prefs.brightness_pct);
     s_flight_count = 0;
+    s_connected = -1;
+    s_search = SearchSettings{};
     const uint32_t now = hal_get_tick_ms();
-    carousel_reset(s_carousel, 0, app_cfg::kCardIntervalMs, now);
+    carousel_reset(s_carousel, 0, static_cast<uint32_t>(s_prefs.card_seconds) * kMsPerSecond, now);
     interval_timer_reset(s_poll_timer, app_cfg::kPollIntervalMs, now);
+    settings_screen_reset();
 
     s_card = flight_card_create(lv_screen_active());
-    lv_obj_add_event_cb(s_card.root, on_card_tap, LV_EVENT_CLICKED, nullptr);  // tap anywhere on the card
+    // Tap anywhere on the card to skip. The gear is its own target, so it doesn't skip.
+    lv_obj_add_event_cb(s_card.root, on_card_tap, LV_EVENT_CLICKED, nullptr);
+    lv_obj_add_event_cb(s_card.gear, on_gear_tap, LV_EVENT_CLICKED, nullptr);
+    flight_card_set_units(s_card, s_prefs.miles);
+    s_source->set_networks(s_book.networks, s_book.network_count);
+    update_search(true);  // tell the source where to look before asking it for anything
 
     s_source->request_refresh();  // first data now; later refreshes follow the poll timer
     apply_source_result();        // instant for the demo source; a live one reports kNothingNew yet
@@ -171,6 +325,14 @@ void app_loop() {
         s_source->request_refresh();  // returns at once; the result arrives through poll()
     }
     apply_source_result();  // cheap when there's nothing new
+
+    const int connected = s_source->connected_network();
+    if (connected != s_connected) {  // with Match Wi-Fi the location follows the network
+        s_connected = connected;
+        if (update_search(false)) {
+            restart_flights();
+        }
+    }
 
     if (carousel_update(s_carousel, now)) {
         show_current();  // the current card's time is up

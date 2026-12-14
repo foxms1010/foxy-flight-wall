@@ -101,6 +101,17 @@ public:
      */
     bool fetch(uint32_t now_ms, Flight* out, size_t max_flights, size_t* count);
 
+    /**
+     * @brief Moves the search area. Call from the same thread as fetch().
+     *
+     * @param observer   New centre.
+     * @param radius_km  New radius.
+     */
+    void set_area(GeoPoint observer, double radius_km) {
+        config_.observer = observer;
+        config_.radius_km = radius_km;
+    }
+
 private:
     bool ensure_token(uint32_t now_ms);
     bool request_token(uint32_t now_ms);

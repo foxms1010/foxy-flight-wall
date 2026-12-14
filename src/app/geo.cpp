@@ -74,6 +74,19 @@ double bearing_deg(GeoPoint from, GeoPoint to) {
 }
 
 /**
+ * @brief Nearest of the eight compass points. See geo.h.
+ */
+size_t compass_index(double deg) {
+    const double step = kFullCircleDeg / kCompassPointCount;  // 45 degrees per point
+    double wrapped = std::fmod(deg, kFullCircleDeg);
+    if (wrapped < 0) {
+        wrapped += kFullCircleDeg;  // fmod keeps the sign of a negative angle
+    }
+    // Shift by half a step so each point owns the 45 degrees centred on it.
+    return static_cast<size_t>((wrapped + step / 2) / step) % kCompassPointCount;
+}
+
+/**
  * @brief Bounding box around a circle. See geo.h.
  *
  * Degrees of longitude get shorter toward the poles (by cos(latitude)), so the box needs more

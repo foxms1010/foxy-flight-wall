@@ -14,8 +14,12 @@
 
 #include <algorithm>  // std::min
 #include <cstdint>    // uint32_t
+#include <cstdio>     // snprintf
 #include <cstring>    // strcmp, strncpy
 
+#include "app/address_book.h"
+#include "app/settings.h"
+#include "platform/fake/fake_settings_store.h"
 #include "app/app.h"
 #include "app/demo_flights.h"
 #include "app/flight.h"
@@ -57,7 +61,9 @@ void tearDown() {
     lv_deinit();
     fake_hal_reset();
     app_use_flight_source(nullptr);        // back to the demo source for the next test
+    app_use_settings(nullptr, nullptr, nullptr);  // and no saved entries or storage
     app_set_observer(demo::kObserver);     // and the demo viewer position
+    app_set_location_name(strings::kDemoLocationName);
 }
 
 /**
@@ -89,6 +95,34 @@ static bool has_label_text(lv_obj_t* obj, const char* text) {
         }
     }
     return false;
+}
+
+/** First label under @p obj showing exactly @p text, or nullptr. */
+static lv_obj_t* find_label(lv_obj_t* obj, const char* text) {
+    if (lv_obj_check_type(obj, &lv_label_class) && strcmp(lv_label_get_text(obj), text) == 0) {
+        return obj;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        lv_obj_t* found = find_label(lv_obj_get_child(obj, static_cast<int32_t>(i)), text);
+        if (found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/** First label under @p obj whose text starts with @p start, or nullptr. */
+static lv_obj_t* find_label_prefix(lv_obj_t* obj, const char* start) {
+    if (lv_obj_check_type(obj, &lv_label_class) && strncmp(lv_label_get_text(obj), start, strlen(start)) == 0) {
+        return obj;
+    }
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        lv_obj_t* found = find_label_prefix(lv_obj_get_child(obj, static_cast<int32_t>(i)), start);
+        if (found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
 }
 
 /**
@@ -125,6 +159,25 @@ public:
     }
 
     void request_refresh() override { ++request_count; }
+
+    SearchSettings area{};  ///< Latest configure() argument.
+    int configure_count = 0;
+    int connected = -1;  ///< What connected_network() reports.
+
+    size_t network_count = 0;           ///< From set_networks().
+    char first_password[book_cfg::kPasswordSize] = "";
+
+    void set_networks(const NetworkEntry* networks, size_t count) override {
+        network_count = count;
+        strncpy(first_password, count > 0 ? networks[0].password : "", sizeof(first_password) - 1);
+    }
+
+    void configure(const SearchSettings& settings) override {
+        area = settings;
+        ++configure_count;
+    }
+
+    int connected_network() const override { return connected; }
 
     FetchStatus poll(Flight* out, size_t max_flights, size_t* count) override {
         const FetchStatus status = next_status_;
@@ -410,6 +463,280 @@ void test_observer_decides_closest() {
 }
 
 /**
+ * @brief Finds the gear button: the only clickable thing inside the card.
+ *
+ * @param obj  Object to search inside.
+ * @return The first clickable descendant, or nullptr.
+ */
+static lv_obj_t* find_clickable_child(lv_obj_t* obj) {
+    for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
+        lv_obj_t* child = lv_obj_get_child(obj, static_cast<int32_t>(i));
+        if (lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE)) {
+            return child;
+        }
+        lv_obj_t* found = find_clickable_child(child);
+        if (found != nullptr) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+/**
+ * @brief A tap on the gear opens the settings screens.
+ */
+void test_tap_on_gear_opens_settings() {
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    lv_obj_t* card = lv_obj_get_child(lv_screen_active(), 0);
+    lv_obj_t* gear = find_clickable_child(card);
+    TEST_ASSERT_NOT_NULL(gear);
+    lv_area_t area;
+    lv_obj_get_coords(gear, &area);
+    const int32_t x = (area.x1 + area.x2) / 2;
+    const int32_t y = (area.y1 + area.y2) / 2;
+
+    fake_hal_set_pointer(x, y, true);
+    run_loops(kLoopsPerPhase);
+    fake_hal_set_pointer(x, y, false);
+    run_loops(kLoopsPerPhase);
+
+    TEST_ASSERT_TRUE(screen_shows(strings::kSettings));
+}
+
+/**
+ * @brief Without a name from the platform, the card names the demo location.
+ */
+void test_shows_demo_location_by_default() {
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_TRUE(screen_shows(strings::kDemoLocationName));
+}
+
+/**
+ * @brief The platform's location name is shown on the card.
+ */
+void test_shows_location_name() {
+    app_set_location_name("Test House");
+
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_TRUE(screen_shows("Test House"));
+}
+
+/**
+ * @brief The badge's direction points from the viewer to the aircraft: an aircraft due
+ *        north of the viewer is "km N", even though it is flying east.
+ */
+void test_direction_is_from_viewer_to_aircraft() {
+    ScriptedSource source;
+    const Flight list[] = {make_flight("NORTH", "000001", 0.05)};
+    source.queue(FetchStatus::kUpdated, list, 1);
+    app_use_flight_source(&source);
+
+    TEST_ASSERT_TRUE(app_setup());
+
+    char expected[16];
+    snprintf(expected, sizeof(expected), strings::kDistanceUnitFmt, strings::kCompassPoints[0]);
+    TEST_ASSERT_TRUE(screen_shows(expected));
+}
+
+/** Two places and two networks, as a platform might preload them. */
+static const AddressBook* test_book() {
+    static AddressBook book;
+    UserPrefs unused = prefs_defaults();
+    book = book_empty();
+    const LocationEntry locations[] = {{"Home", 10.0, 10.0}, {"Office", 20.0, 20.0}};
+    const NetworkEntry networks[] = {{"HomeNet", "password1", "Home"}, {"WorkNet", "password2", "Office"}};
+    for (const LocationEntry& e : locations) {
+        book_put_location(book, -1, e, unused);
+    }
+    for (const NetworkEntry& e : networks) {
+        book_put_network(book, -1, e, unused);
+    }
+    return &book;
+}
+
+static lv_obj_t* find_clickable_child(lv_obj_t* obj);
+
+/** Clicks the button holding the label @p text on the active screen, then runs the loop. */
+static void click(const char* text) {
+    lv_obj_t* obj = find_label(lv_screen_active(), text);
+    TEST_ASSERT_NOT_NULL_MESSAGE(obj, text);
+    while (obj != nullptr && !lv_obj_check_type(obj, &lv_button_class) && !lv_obj_has_flag(obj, LV_OBJ_FLAG_CLICKABLE)) {
+        obj = lv_obj_get_parent(obj);
+    }
+    TEST_ASSERT_NOT_NULL(obj);
+    lv_obj_send_event(obj, LV_EVENT_CLICKED, nullptr);
+    app_loop();
+}
+
+/** Opens settings from the card. */
+static void open_settings() {
+    lv_obj_t* gear = find_clickable_child(lv_obj_get_child(lv_screen_active(), 0));
+    TEST_ASSERT_NOT_NULL(gear);
+    lv_obj_send_event(gear, LV_EVENT_CLICKED, nullptr);
+    app_loop();
+}
+
+/** The source is told where to search, from saved lists and settings, before the first request. */
+void test_source_is_configured_at_setup() {
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    app_use_settings(nullptr, nullptr, test_book());
+
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_EQUAL_INT(1, source.configure_count);
+    TEST_ASSERT_EQUAL_FLOAT(10.0f, static_cast<float>(source.area.observer.lat_deg));
+    TEST_ASSERT_EQUAL_FLOAT(10.0f, static_cast<float>(source.area.radius_km));
+    TEST_ASSERT_EQUAL_INT(-1, source.area.network);
+    TEST_ASSERT_TRUE(screen_shows("Home"));
+}
+
+/** Picking a location takes effect on closing settings, and is saved. */
+void test_new_location_applies_on_close_and_is_saved() {
+    ScriptedSource source;
+    FakeSettingsStore store;
+    app_use_flight_source(&source);
+    app_use_settings(&store, nullptr, test_book());
+    TEST_ASSERT_TRUE(app_setup());
+
+    open_settings();
+    click(strings::kLocation);
+    click("Office");
+    TEST_ASSERT_EQUAL_INT(1, source.configure_count);  // not yet
+    click(LV_SYMBOL_LEFT);
+    click(LV_SYMBOL_LEFT);
+
+    TEST_ASSERT_EQUAL_INT(2, source.configure_count);
+    TEST_ASSERT_EQUAL_FLOAT(20.0f, static_cast<float>(source.area.observer.lat_deg));
+    TEST_ASSERT_EQUAL_INT(2, source.request_count);
+    TEST_ASSERT_TRUE(screen_shows("Office"));
+    TEST_ASSERT_EQUAL_STRING("Office", prefs_load(store).location);
+}
+
+/** Closing settings without a change keeps the flights and asks for nothing. */
+void test_close_without_change_keeps_flights() {
+    ScriptedSource source;
+    const Flight list[] = {make_flight("STAY", "000001", 0.01)};
+    source.queue(FetchStatus::kUpdated, list, 1);
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    open_settings();
+    click(LV_SYMBOL_LEFT);
+
+    TEST_ASSERT_TRUE(screen_shows("STAY"));
+    TEST_ASSERT_EQUAL_INT(1, source.request_count);
+}
+
+/** With Match Wi-Fi, joining another network moves the location. */
+void test_connected_network_moves_location() {
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    app_use_settings(nullptr, nullptr, test_book());
+    TEST_ASSERT_TRUE(app_setup());
+
+    source.connected = 1;
+    app_loop();
+
+    TEST_ASSERT_EQUAL_FLOAT(20.0f, static_cast<float>(source.area.observer.lat_deg));
+    TEST_ASSERT_TRUE(screen_shows("Office"));
+}
+
+/** Saved card time, brightness and units are used from the start. */
+void test_saved_settings_are_used() {
+    FakeSettingsStore store;
+    UserPrefs prefs = prefs_defaults();
+    prefs.card_seconds = 10;
+    prefs.brightness_pct = 60;
+    prefs.miles = true;
+    prefs_save(store, prefs);
+    app_use_settings(&store, nullptr, nullptr);
+
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_EQUAL_INT(60, fake_hal_brightness_pct());
+    fake_hal_set_tick_ms(9999);
+    app_loop();
+    TEST_ASSERT_TRUE(showing_flight(0));
+    fake_hal_set_tick_ms(10000);
+    app_loop();
+    TEST_ASSERT_TRUE(showing_flight(1));
+    char unit[16];
+    snprintf(unit, sizeof(unit), "%s", "mi ");
+    TEST_ASSERT_NOT_NULL(find_label_prefix(lv_screen_active(), unit));
+}
+
+/** The source is given the saved networks, with passwords, to join. */
+void test_source_gets_networks() {
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    app_use_settings(nullptr, nullptr, test_book());
+
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_EQUAL_size_t(2, source.network_count);
+    TEST_ASSERT_EQUAL_STRING("password1", source.first_password);
+}
+
+/** An entry changed on screen is saved, passed on, and used instead of the preloaded one. */
+void test_edits_are_saved_and_win() {
+    ScriptedSource source;
+    FakeSettingsStore book_store;
+    app_use_flight_source(&source);
+    app_use_settings(nullptr, &book_store, test_book());
+    TEST_ASSERT_TRUE(app_setup());
+
+    open_settings();
+    click(strings::kWifi);
+    lv_obj_t* row = lv_obj_get_parent(lv_obj_get_parent(find_label(lv_screen_active(), "WorkNet")));
+    lv_obj_send_event(lv_obj_get_parent(find_label(row, LV_SYMBOL_EDIT)), LV_EVENT_CLICKED, nullptr);
+    app_loop();
+    click(strings::kDelete);
+    click(strings::kDeleteAgain);
+    click(LV_SYMBOL_LEFT);
+    click(LV_SYMBOL_LEFT);
+
+    TEST_ASSERT_EQUAL_size_t(1, source.network_count);
+    AddressBook saved = book_empty();
+    TEST_ASSERT_TRUE(book_load(book_store, &saved));
+    TEST_ASSERT_EQUAL_UINT8(1, saved.network_count);
+
+    lv_deinit();
+    ScriptedSource again;
+    app_use_flight_source(&again);
+    TEST_ASSERT_TRUE(app_setup());
+    TEST_ASSERT_EQUAL_size_t(1, again.network_count);
+}
+
+/** After restoring, the preloaded entries are used again, including later changes to them. */
+void test_restore_forgets_saved_lists() {
+    static AddressBook seed;
+    seed = *test_book();
+    UserPrefs unused = prefs_defaults();
+    AddressBook edited = seed;
+    book_remove_network(edited, 0, unused);
+    FakeSettingsStore book_store;
+    book_save(book_store, edited);
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    app_use_settings(nullptr, &book_store, &seed);
+    TEST_ASSERT_TRUE(app_setup());
+    TEST_ASSERT_EQUAL_size_t(1, source.network_count);
+
+    open_settings();
+    click(strings::kRestore);
+    click(strings::kRestoreAgain);
+    click(LV_SYMBOL_LEFT);
+
+    TEST_ASSERT_EQUAL_size_t(2, source.network_count);
+    AddressBook saved = book_empty();
+    TEST_ASSERT_FALSE(book_load(book_store, &saved));
+}
+
+/**
  * @brief Test runner entry point. Each RUN_TEST call is wrapped in setUp() and tearDown().
  *
  * @return The number of failed tests (0 means every test passed).
@@ -431,5 +758,17 @@ int main() {
     RUN_TEST(test_failed_refresh_keeps_list);
     RUN_TEST(test_empty_update_shows_no_flights);
     RUN_TEST(test_observer_decides_closest);
+    RUN_TEST(test_tap_on_gear_opens_settings);
+    RUN_TEST(test_shows_demo_location_by_default);
+    RUN_TEST(test_shows_location_name);
+    RUN_TEST(test_direction_is_from_viewer_to_aircraft);
+    RUN_TEST(test_source_is_configured_at_setup);
+    RUN_TEST(test_new_location_applies_on_close_and_is_saved);
+    RUN_TEST(test_close_without_change_keeps_flights);
+    RUN_TEST(test_connected_network_moves_location);
+    RUN_TEST(test_saved_settings_are_used);
+    RUN_TEST(test_source_gets_networks);
+    RUN_TEST(test_edits_are_saved_and_win);
+    RUN_TEST(test_restore_forgets_saved_lists);
     return UNITY_END();
 }

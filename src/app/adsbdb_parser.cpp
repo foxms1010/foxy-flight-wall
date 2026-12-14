@@ -3,7 +3,7 @@
 
 /**
  * @file adsbdb_parser.cpp
- * @brief parse_adsbdb_route(): adsbdb JSON -> FlightRoute, using ArduinoJson.
+ * @brief adsbdb JSON -> AirlineInfo and AircraftInfo, using ArduinoJson.
  */
 #include "app/adsbdb_parser.h"
 
@@ -38,62 +38,33 @@ void copy_text(char* dst, size_t dst_size, JsonVariantConst src) {
 }  // namespace
 
 /**
- * @brief Parses an adsbdb callsign response. See adsbdb_parser.h.
+ * @brief Parses an adsbdb airline response. See adsbdb_parser.h.
  *
- * An ArduinoJson filter keeps only the few fields used (airline name, airport codes and positions),
- * so the rest of the response (elevations, full airport names, cities) is never stored.
- * For an unknown callsign, "response" is a plain string; the filter drops it, and the missing
- * "flightroute" object is what makes this return false.
+ * The first entry of the list is used.
  */
-bool parse_adsbdb_route(const char* json, size_t len, FlightRoute* route) {
-    if (route == nullptr) {
+bool parse_adsbdb_airline(const char* json, size_t len, AirlineInfo* airline) {
+    if (airline == nullptr) {
         return false;
     }
-    *route = FlightRoute{};  // start empty, known = false
+    *airline = AirlineInfo{};
     if (json == nullptr) {
         return false;
     }
 
     JsonDocument filter;
-    JsonObject wanted = filter["response"]["flightroute"].to<JsonObject>();
-    wanted["airline"]["name"] = true;
-    wanted["origin"]["iata_code"] = true;
-    wanted["origin"]["latitude"] = true;
-    wanted["origin"]["longitude"] = true;
-    wanted["destination"]["iata_code"] = true;
-    wanted["destination"]["latitude"] = true;
-    wanted["destination"]["longitude"] = true;
+    filter["response"].add<JsonObject>()["name"] = true;
 
     JsonDocument doc;
     if (deserializeJson(doc, json, len, DeserializationOption::Filter(filter))) {
         return false;  // malformed or truncated JSON, or out of memory
     }
-
-    JsonObjectConst found = doc["response"]["flightroute"].as<JsonObjectConst>();
-    if (found.isNull()) {
-        return false;  // not a route, e.g. {"response":"unknown callsign"}
-    }
-
-    copy_text(route->airline, sizeof(route->airline), found["airline"]["name"]);
-    copy_text(route->origin_iata, sizeof(route->origin_iata), found["origin"]["iata_code"]);
-    copy_text(route->destination_iata, sizeof(route->destination_iata), found["destination"]["iata_code"]);
-    // All four numbers, or the route can't be checked against the aircraft's position.
-    const JsonVariantConst coords[] = {found["origin"]["latitude"], found["origin"]["longitude"],
-                                       found["destination"]["latitude"], found["destination"]["longitude"]};
-    route->has_airports = true;
-    for (const JsonVariantConst& value : coords) {
-        route->has_airports = route->has_airports && value.is<float>();
-    }
-    if (route->has_airports) {
-        route->origin_lat_deg = coords[0].as<float>();
-        route->origin_lon_deg = coords[1].as<float>();
-        route->destination_lat_deg = coords[2].as<float>();
-        route->destination_lon_deg = coords[3].as<float>();
-    }
-    route->known = true;
-    return true;
+    copy_text(airline->name, sizeof(airline->name), doc["response"][0]["name"]);
+    return airline->name[0] != '\0';
 }
 
+/**
+ * @brief Parses an adsbdb aircraft response. See adsbdb_parser.h.
+ */
 bool parse_adsbdb_aircraft(const char* json, size_t len, AircraftInfo* info) {
     if (info == nullptr) {
         return false;
