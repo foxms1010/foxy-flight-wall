@@ -166,4 +166,19 @@ constexpr int8_t kFetchTaskCore = 0;
 /** Name of the fetch task, as shown in debuggers. */
 constexpr const char* kFetchTaskName = "fetch";
 
+// ---------------------------------------------------------------------------------------------
+// Saved settings (NVS)
+// ---------------------------------------------------------------------------------------------
+
+constexpr const char* kNvsNamespace = "flightwall";  ///< Group the settings are saved in.
+constexpr const char* kNvsKey = "prefs";             ///< Name of the saved choices.
+constexpr const char* kNvsBookKey = "book";           ///< Name of the saved networks and locations.
+constexpr const char* kNvsTouchKey = "touch";        ///< Name of the saved touch calibration.
+
+/** Holding the screen this long while the board starts runs touch calibration again. */
+constexpr uint32_t kRecalibrateHoldMs = 1500;
+
+/** Size of the calibration arrows, in pixels. */
+constexpr uint8_t kCalibrationMarkSize = 20;
+
 }  // namespace platform_cfg

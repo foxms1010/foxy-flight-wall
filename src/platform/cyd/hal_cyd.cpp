@@ -10,6 +10,7 @@
 #include "app/hal.h"
 
 #include <Arduino.h>  // millis(), delay()
+#include <Preferences.h>
 #include <lvgl.h>
 
 #define LGFX_USE_V1  // select LovyanGFX's current (v1) API; must come before the include
@@ -17,6 +18,7 @@
 
 #include <cstdint>  // int32_t, uint8_t, uint16_t, uint32_t
 
+#include "app/strings.h"
 #include "platform/cyd/platform_config.h"
 
 namespace {
@@ -135,6 +137,59 @@ CydDisplay s_tft;
 /** Memory LVGL renders into, a few lines at a time. 2 bytes per pixel (RGB565). */
 uint8_t s_draw_buf[platform_cfg::kDisplayWidth * platform_cfg::kDrawBufLines * 2];
 
+/** Values in a touch calibration: a raw x and y for each of the four corners. */
+constexpr size_t kCalibrationValues = 8;
+
+/**
+ * @brief Whether the screen is held down for kRecalibrateHoldMs, asking to calibrate again.
+ *
+ * @return True if it was held the whole time.
+ */
+bool held_at_startup() {
+    uint16_t x = 0;
+    uint16_t y = 0;
+    const uint32_t started = millis();
+    while (millis() - started < platform_cfg::kRecalibrateHoldMs) {
+        if (!s_tft.getTouchRaw(&x, &y)) {
+            return false;  // not touched (or let go): the normal start, with no delay
+        }
+        delay(platform_cfg::kWifiPollMs / 10);
+    }
+    return true;
+}
+
+/**
+ * @brief Teaches the touch controller where the screen's corners are.
+ *
+ * Resistive panels differ in which way their readings run, and in their range, so the values in
+ * platform_config.h can put taps in the wrong place. The first start asks the user to tap the
+ * four corners and saves the readings in flash; later starts reuse them.
+ */
+void calibrate_touch() {
+    uint16_t values[kCalibrationValues] = {};
+    Preferences nvs;
+    nvs.begin(platform_cfg::kNvsNamespace, /*readOnly=*/false);
+    const bool saved = nvs.getBytesLength(platform_cfg::kNvsTouchKey) == sizeof(values) &&
+                       nvs.getBytes(platform_cfg::kNvsTouchKey, values, sizeof(values)) == sizeof(values);
+    if (saved && !held_at_startup()) {
+        s_tft.setTouchCalibrate(values);
+    } else {
+        s_tft.fillScreen(TFT_BLACK);
+        s_tft.setTextColor(TFT_WHITE, TFT_BLACK);
+        s_tft.setTextDatum(lgfx::middle_center);
+        s_tft.drawString(strings::kTouchCalibrate, s_tft.width() / 2, s_tft.height() / 2);
+        uint16_t x = 0;
+        uint16_t y = 0;
+        while (s_tft.getTouchRaw(&x, &y)) {
+            delay(platform_cfg::kWifiPollMs / 10);  // wait for the finger to lift first
+        }
+        s_tft.calibrateTouch(values, TFT_WHITE, TFT_BLACK, platform_cfg::kCalibrationMarkSize);  // blocks
+        nvs.putBytes(platform_cfg::kNvsTouchKey, values, sizeof(values));
+        s_tft.fillScreen(TFT_BLACK);
+    }
+    nvs.end();
+}
+
 /**
  * @brief LVGL flush callback: copies one rendered area to the panel over SPI.
  *
@@ -220,6 +275,7 @@ bool hal_init_display_and_input() {
     }
     s_tft.setRotation(platform_cfg::kRotation);  // portrait panel → landscape, for drawing and touch
     s_tft.setBrightness(platform_cfg::kBacklightBrightness);
+    calibrate_touch();  // before LVGL draws: it uses the whole screen
 
     lv_display_t* disp = lv_display_create(platform_cfg::kDisplayWidth, platform_cfg::kDisplayHeight);
     if (disp == nullptr) {
@@ -239,4 +295,13 @@ bool hal_init_display_and_input() {
     lv_indev_set_read_cb(touch, read_touch);
     lv_indev_set_display(touch, disp);
     return true;
+}
+
+/**
+ * @brief Dims the backlight. LovyanGFX takes 0 to 255.
+ *
+ * @param percent  0 to 100.
+ */
+void hal_set_brightness(uint8_t percent) {
+    s_tft.setBrightness(static_cast<uint8_t>(percent * platform_cfg::kBacklightBrightness / 100));
 }

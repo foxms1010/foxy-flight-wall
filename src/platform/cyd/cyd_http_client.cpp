@@ -11,6 +11,7 @@
 #include <HTTPClient.h>
 #include <WiFi.h>
 
+#include <cstdio>   // snprintf
 #include <cstring>  // strlen
 #include <ctime>    // configTime, time
 
@@ -120,36 +121,124 @@ void report_wifi_scan(const char* ssid) {
 }  // namespace
 
 /**
- * @brief Stores the Wi-Fi credentials. Nothing is started until the first send().
+ * @brief Takes a new list of networks. The next request connects. See cyd_http_client.h.
  */
-CydHttpClient::CydHttpClient(const char* ssid, const char* password) : ssid_(ssid), password_(password) {}
+void CydHttpClient::set_networks(const NetworkEntry* networks, size_t count) {
+    networks_ = networks;
+    network_count_ = count;
+    chosen_ = -1;
+    if (connected_ >= 0) {
+        drop_connection();
+        WiFi.disconnect();
+        connected_ = -1;
+    }
+}
 
 /**
- * @brief Connects to Wi-Fi, blocking until connected or kWifiConnectTimeoutMs passes.
+ * @brief Lists the networks in range. See cyd_http_client.h.
+ */
+void CydHttpClient::scan(ScanList* out) {
+    out->count = 0;
+    WiFi.mode(WIFI_STA);
+    const int found = WiFi.scanNetworks();  // blocks for a few seconds
+    for (int i = 0; i < found && out->count < ScanList::kMax; ++i) {
+        const String name = WiFi.SSID(i);
+        bool listed = name.length() == 0;  // hidden networks have no name to show
+        for (size_t j = 0; j < out->count; ++j) {
+            listed = listed || name == out->names[j];  // several access points share a name
+        }
+        if (!listed) {
+            snprintf(out->names[out->count++], sizeof(out->names[0]), "%s", name.c_str());
+        }
+    }
+    WiFi.scanDelete();
+}
+
+/**
+ * @brief Switches network. The next request connects. See cyd_http_client.h.
+ */
+void CydHttpClient::select_network(int index) {
+    if (index >= static_cast<int>(network_count_)) {
+        index = -1;
+    }
+    if (index == chosen_) {
+        return;
+    }
+    chosen_ = index;
+    if (index >= 0 && connected_ >= 0 && connected_ != index) {
+        drop_connection();
+        WiFi.disconnect();
+        connected_ = -1;
+    }
+}
+
+/**
+ * @brief Joins one network, blocking until connected or kWifiConnectTimeoutMs passes.
  *
+ * @param index  Position in the list.
  * @return True if connected.
  */
-bool CydHttpClient::connect_wifi() {
-    Serial.println("Wi-Fi: connecting...");
+bool CydHttpClient::join(size_t index) {
+    const NetworkEntry& network = networks_[index];
+    Serial.printf("Wi-Fi: connecting to saved network %u...\n", static_cast<unsigned>(index + 1));
     WiFi.persistent(false);  // don't write credentials to flash on every attempt
     WiFi.mode(WIFI_STA);     // station mode: join an existing network, don't create one
     WiFi.disconnect(true);   // clear any half-finished earlier attempt
     delay(100);
-    WiFi.begin(ssid_, password_);
+    WiFi.begin(network.name, network.password);
 
     const uint32_t started = millis();
     while (WiFi.status() != WL_CONNECTED) {
         if (millis() - started >= platform_cfg::kWifiConnectTimeoutMs) {
             Serial.printf("Wi-Fi: timed out, status %d: %s\n", static_cast<int>(WiFi.status()),
                           describe_wifi_status(WiFi.status()));
-            report_wifi_scan(ssid_);
+            report_wifi_scan(network.name);
             WiFi.disconnect();
             return false;
         }
         delay(platform_cfg::kWifiPollMs);  // yields to other tasks while waiting
     }
+    connected_ = static_cast<int>(index);
     Serial.println("Wi-Fi: connected");
     return true;
+}
+
+/**
+ * @brief Joins the chosen network, or else a saved one that is in range.
+ *
+ * With several saved and none chosen, a scan picks the first saved one that can be seen; if
+ * none is seen (hidden networks don't show), each is tried in turn.
+ *
+ * @return True if connected.
+ */
+bool CydHttpClient::connect_wifi() {
+    connected_ = -1;
+    if (network_count_ == 0) {
+        Serial.println("Wi-Fi: no saved networks");
+        return false;
+    }
+    if (chosen_ >= 0) {
+        return join(static_cast<size_t>(chosen_));
+    }
+    if (network_count_ > 1) {
+        WiFi.mode(WIFI_STA);
+        const int found = WiFi.scanNetworks();  // blocks for a few seconds
+        for (size_t i = 0; i < network_count_; ++i) {
+            for (int j = 0; j < found; ++j) {
+                if (WiFi.SSID(j) == networks_[i].name) {
+                    WiFi.scanDelete();
+                    return join(i);
+                }
+            }
+        }
+        WiFi.scanDelete();
+    }
+    for (size_t i = 0; i < network_count_; ++i) {
+        if (join(i)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -184,7 +273,7 @@ bool CydHttpClient::sync_clock() {
  */
 bool CydHttpClient::ensure_network() {
     if (!certificate_set_) {
-        tls_.setCACert(root_certs::kIsrgRootX1Pem);  // verify servers against this root only
+        tls_.setCACert(root_certs::kTrustedRootsPem);  // verify servers against these roots only
         certificate_set_ = true;
     }
     if (WiFi.status() != WL_CONNECTED && !connect_wifi()) {

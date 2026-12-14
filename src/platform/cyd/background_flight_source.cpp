@@ -17,8 +17,99 @@
 /**
  * @brief Stores the fetcher and enricher. The task isn't created until start().
  */
-BackgroundFlightSource::BackgroundFlightSource(OpenSkyFetcher& fetcher, FlightEnricher& enricher)
-    : fetcher_(fetcher), enricher_(enricher) {}
+BackgroundFlightSource::BackgroundFlightSource(OpenSkyFetcher& fetcher, FlightEnricher& enricher,
+                                               CydHttpClient& http)
+    : fetcher_(fetcher), http_(http), enricher_(enricher) {}
+
+/**
+ * @brief Leaves the settings for the fetch task to pick up. See flight_source.h.
+ */
+void BackgroundFlightSource::configure(const SearchSettings& settings) {
+    portENTER_CRITICAL(&lock_);
+    pending_ = settings;
+    ++pending_version_;
+    portEXIT_CRITICAL(&lock_);
+}
+
+/**
+ * @brief Leaves a new network list for the fetch task. See flight_source.h.
+ */
+void BackgroundFlightSource::set_networks(const NetworkEntry* networks, size_t count) {
+    count = std::min(count, book_cfg::kMaxNetworks);
+    portENTER_CRITICAL(&lock_);
+    for (size_t i = 0; i < count; ++i) {
+        pending_networks_[i] = networks[i];
+    }
+    pending_network_count_ = count;
+    networks_changed_ = true;
+    ++pending_version_;
+    portEXIT_CRITICAL(&lock_);
+}
+
+/**
+ * @brief Wakes the task to scan. See network_scanner.h.
+ */
+void BackgroundFlightSource::start_scan() {
+    if (task_ == nullptr) {
+        return;
+    }
+    scan_done_ = false;
+    scan_wanted_ = true;
+    xTaskNotifyGive(task_);
+}
+
+/**
+ * @brief Hands over a finished scan. See network_scanner.h.
+ */
+bool BackgroundFlightSource::scan_result(ScanList* out) {
+    if (!scan_done_) {
+        return false;
+    }
+    *out = scan_;
+    return true;
+}
+
+/**
+ * @brief Fetch task: hands the latest settings to the fetcher, enricher and network.
+ *
+ * @return Which settings these were, for settings_changed_since().
+ */
+uint32_t BackgroundFlightSource::apply_settings() {
+    portENTER_CRITICAL(&lock_);
+    const SearchSettings settings = pending_;
+    const uint32_t version = pending_version_;
+    portEXIT_CRITICAL(&lock_);
+    portENTER_CRITICAL(&lock_);
+    const bool new_networks = networks_changed_;
+    const size_t network_count = pending_network_count_;
+    if (new_networks) {
+        for (size_t i = 0; i < network_count; ++i) {
+            networks_[i] = pending_networks_[i];
+        }
+        networks_changed_ = false;
+    }
+    portEXIT_CRITICAL(&lock_);
+    if (new_networks) {
+        http_.set_networks(networks_, network_count);
+    }
+    fetcher_.set_area(settings.observer, settings.radius_km);
+    enricher_.set_observer(settings.observer);
+    http_.select_network(settings.network);
+    return version;
+}
+
+/**
+ * @brief Whether configure() has been called since apply_settings() returned @p version.
+ *
+ * @param version  From apply_settings().
+ * @return True if there are newer settings.
+ */
+bool BackgroundFlightSource::settings_changed_since(uint32_t version) {
+    portENTER_CRITICAL(&lock_);
+    const bool changed = pending_version_ != version;
+    portEXIT_CRITICAL(&lock_);
+    return changed;
+}
 
 /**
  * @brief Creates the fetch task on the core and priority chosen in platform_config.h.
@@ -42,6 +133,7 @@ bool BackgroundFlightSource::start() {
  */
 void BackgroundFlightSource::request_refresh() {
     if (task_ != nullptr && refresh_.try_start()) {
+        fetch_wanted_ = true;
         xTaskNotifyGive(task_);
     }
 }
@@ -78,10 +170,26 @@ void BackgroundFlightSource::task_entry(void* self) {
  */
 void BackgroundFlightSource::run() {
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // sleep until request_refresh() wakes us
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // sleep until there is something to do
+
+        if (scan_wanted_.exchange(false)) {
+            apply_settings();  // a new network list must be in place before it is used
+            http_.scan(&scan_);
+            scan_done_ = true;
+        }
+        if (!fetch_wanted_.exchange(false)) {
+            continue;
+        }
 
         size_t count = 0;
-        if (fetcher_.fetch(millis(), flights_, app_cfg::kMaxFlights, &count)) {
+        bool fetched = false;
+        uint32_t version = 0;
+        do {  // if the area or network changes while fetching, the result is for the old one
+            version = apply_settings();
+            fetched = fetcher_.fetch(millis(), flights_, app_cfg::kMaxFlights, &count);
+        } while (settings_changed_since(version));
+
+        if (fetched) {
             // Add the routes we already remember. Instant, so the list can be shown right away.
             enricher_.apply_cached(flights_, count, millis());
             count_ = count;

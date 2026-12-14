@@ -1,67 +1,43 @@
-# Handoff: card redesign, settings screens and the bigger display
+# Handoff: remaining work
 
-Written 2026-12-13. Read [CLAUDE.md](../CLAUDE.md) first for layout, commands and rules. This
-file holds what was agreed and not yet built.
+Written 2026-12-14. Read [CLAUDE.md](../CLAUDE.md) first for layout, commands and rules.
 
 ## Where things stand
 
-- Working on the 2.8" CYD: live OpenSky flights, adsbdb airline / route / aircraft type /
-  registered owner, "Unknown route" when a route is missing or can't fit the aircraft's
-  position, taps to skip.
-- 167 tests pass; `native`, `test` and `cyd` build. CYD static RAM is about 114 KB of roughly
-  125 KB.
-- **Not yet checked on the board:** the newest card changes. Ask the owner how they look.
-- Nothing below is built. The owner approved building all of it.
+The 2.8" CYD (320x240) runs:
 
-## Build in this order
+- Live OpenSky flights on the "Night sky" card, tap to skip.
+- Airline, aircraft type and registered owner from adsbdb; routes from the VRS standing data.
+  "Unknown route" when a route is missing or can't fit the aircraft's position.
+- Settings from the gear: Wi-Fi, Location, Display, "Restore original lists", and on-screen
+  adding, editing and deleting of networks and locations.
+- One-time touch calibration on first start (hold the screen while it starts to redo it).
 
-The owner flashes the board and checks after each stage. Test-first, as CLAUDE.md says.
+All 238 tests pass and `native` and `cyd` build. The simulator also has an 800x480 window
+(`native_800x480`), last built with stage 3. CYD static RAM is about 108 KB of 124,580 bytes;
+flash about 1.5 MB of 3 MB.
 
-1. **Flight card** for both screen sizes (320x240 and 800x480), sample routes and aircraft in
-   the demo data, and an 800x480 simulator window.
-2. **Settings screens** with saved Wi-Fi and location lists.
-3. **On-screen typing** to add and edit networks and locations.
-4. **Platform folder for the new board.**
+Stages 1 to 3 of the redesign (card, settings screens, on-screen typing) are committed. The
+owner has checked them on the board: the card, routes, gear, Wi-Fi scan, adding a Wi-Fi network
+with the keyboard, new entries surviving a restart, "Restore original lists", the map pin, and no
+memory errors with the keyboard open.
 
-## Flight card design ("Night sky")
+## To do, in order
 
-Dark navy background, lighter navy rounded tiles, light blue accents.
+The owner flashes the board and checks after each step. Test-first, as CLAUDE.md says.
 
-| Area | Content |
-|---|---|
-| Header, left | Callsign (large); under it the airline, or `Private: <owner>` on up to two lines |
-| Header, right | Badge: distance, and `km NW` under it (direction **from the viewer** to the aircraft) |
-| Route tile | Origin code, plane icon, destination code; or `Unknown route` |
-| Three tiles | `ALTITUDE`, `SPEED`, `HEADING` (arrow plus compass point the aircraft is **flying**) |
-| Next row | Aircraft type on the left, `n / total` on the right |
-| Bottom row | Gear button **lower left**; pin icon and location name **centre**, always orange; `Tap for next` **lower right** |
+### 1. Prepare shared ESP32 code for the new board
 
-- Tapping the gear opens settings. Tapping elsewhere skips to the next flight.
-- With no flights: "No flights overhead", the bottom row without "Tap for next".
-- Keep the logic simple: the location name is always shown, always in the same orange.
-- LVGL has no plane symbol, and rotated labels cost memory: draw the plane and arrows with
-  lines.
-- Take fonts and spacing from the screen size; don't hard-code for 320x240.
+Not started; the owner said "not yet" on 2026-12-14, so ask first.
 
-## Settings screens
+These files in `src/platform/cyd/` are not specific to that board and should move to a folder
+both ESP32 builds compile: `cyd_http_client`, `background_flight_source`, `root_certs.h`,
+`nvs_settings_store.h`, and the seeding of the preloaded lists in `main.cpp`. Constants they
+use from `platform_config.h` (timeouts, task settings, NVS names) need a shared home too. What
+stays per board: display, touch, backlight, pins, draw buffer. `secrets.h` should be one file
+for both.
 
-- **Menu** (from the gear): Wi-Fi, Location, Display. Back arrow top left on every screen.
-- **Wi-Fi:** `Auto`, then saved networks (pencil to edit), then `+ Add a network`.
-- **Location:** `Match Wi-Fi` (default: each network has a usual location), then saved
-  locations (pencil to edit), then `+ Add a location`. A picked location stays until changed,
-  including after a restart. Wi-Fi and location are chosen separately.
-- **Display:** search radius, seconds per card, brightness (+ and - buttons), km / mi.
-- **Add a network:** pick from a scan list (2.4 GHz), then type the password on the LVGL
-  keyboard, with a show/hide button. The same keyboard names a location.
-- **Add a location:** latitude and longitude on a number pad.
-- Create each screen when it is opened and delete it on leaving, to save memory. Measure on
-  the CYD: if the keyboard doesn't fit, the small board keeps the lists only.
-- The stylus is fine on resistive touch; add a one-time touch calibration.
-- Saved values live in the board's flash (unencrypted by default). Preload from `secrets.h`
-  so nothing has to be retyped. Never put real values in the repo or the demo data; the demo
-  location is Atlanta airport.
-
-## New board (due 2026-12-15)
+### 2. Platform folder for the new board (due 2026-12-15)
 
 Freenove ESP32-S3 "CYD", 5.0", 800x480
 ([listing](https://www.amazon.com/dp/B0H93Z5DW2)). The listing title says resistive TN touch.
@@ -70,17 +46,39 @@ Freenove 5" with capacitive GT911 touch (FNK0115Q, 16 MB flash, 8 MB PSRAM). **C
 model and touch type from the board's label before writing drivers.** Vendor code:
 [Freenove_ESP32_S3_Display](https://github.com/Freenove/Freenove_ESP32_S3_Display).
 
-## Open items
+The app already picks fonts and spacing from the display size. Needed: a `platformio.ini` env,
+`hal.h` for the display and touch (capacitive touch needs no calibration), `platform_config.h`
+and hardware notes in CLAUDE.md.
 
-- Search radius: 30 km feels too far; 10 km is the proposed default, adjustable in settings.
-- Distance and direction are up to 30 s old. Estimating position from speed and heading was
-  proposed, not decided.
-- Routes: adsbdb is often out of date (flight numbers are reused). The owner may try
-  FlightAware AeroAPI with their own key: about $5 of free use a month, personal use only;
-  card requirement and spending cap unconfirmed. If added: daily cap saved in flash, and call
-  it only when adsbdb's route is missing or rejected.
-- hexdb.io had better aircraft type coverage (49 of 50 against 41) but stale routes, needs
-  Google's GTS Root R4 certificate, and is free for personal use only. Not adopted.
-- Test fixtures include two real adsbdb route responses; adsbdb's README restricts
-  republishing its route data. Consider replacing them with made-up data.
-- README.md is out of date (says nothing works and names FlightAware as the source).
+## Later
+
+- **Follow a single flight.** The owner's second operating mode (see Goals in CLAUDE.md). Not
+  designed: ask how a flight is chosen and what the screen shows before building.
+- **README.md** is out of date: it says nothing works and names FlightAware as the source.
+- **Template backport** of general lessons to the owner's `cyd-reference-architecture` repo,
+  put off by the owner. Project-neutral parts only, no flight code.
+
+## Things that are easy to get wrong
+
+- Never read out, print or commit `secrets.h`; the repo is public. It holds `kLocations`,
+  `kNetworks` and the OpenSky client (shape in `secrets.example.h`). To check a change to the
+  template, build a scratch copy of the project with the template as its `secrets.h`.
+- `secrets.h` is used until something is edited on the board's screen. After that the saved
+  book wins, until "Restore original lists".
+- Passwords saved on the board are unencrypted flash.
+- Static RAM is tight: big objects go on the heap (`BackgroundFlightSource` does).
+- `platform/cyd/main.cpp` has no tests, and order matters: anything handed to the app must be
+  created first (the scanner was once passed before it existed).
+- On Windows, put `C:\msys64\ucrt64\bin` first on `PATH` before running `pio`.
+
+## Route data
+
+- VRS standing data is community-submitted, so some entries will be wrong (corrections:
+  sdm.virtualradarserver.co.uk). The files come from adsb.lol; the same data is on
+  github.com/vradarserver/standing-data if that stops.
+- adsb.lol's `/api/0/routeset` is not used: it returned an empty 201 to scripts, and its
+  `plausible` flag is cached from the first caller.
+- FlightAware AeroAPI (owner's own key, about $5 of free use a month, personal use only; card
+  requirement and spending cap unconfirmed) is still an option for current routes.
+- hexdb.io had better aircraft type coverage but stale routes, and is free for personal use
+  only. Not adopted.

@@ -17,15 +17,36 @@
 
 namespace secrets {
 
-// ---------------------------------------------------------------------------------------------
-// Wi-Fi. The ESP32 only connects to 2.4 GHz networks (not 5 GHz).
-// ---------------------------------------------------------------------------------------------
+/** A place to watch for aircraft from. */
+struct Location {
+    const char* name;  ///< Shown on screen (plain ASCII, up to 32 characters).
+    double lat;        ///< Degrees north; south is negative.
+    double lon;        ///< Degrees east; west (the Americas) is negative.
+};
 
-/** Name of your Wi-Fi network, exactly as it appears when you search for networks. */
-constexpr const char* kWifiSsid = "your-network-name";
+/** A Wi-Fi network the board may join. The ESP32 only sees 2.4 GHz networks, not 5 GHz. */
+struct Network {
+    const char* ssid;      ///< Exactly as it appears when you search for networks.
+    const char* password;  ///< 8 characters or more, or "" for an open network.
+    const char* location;  ///< Name of the location used on it by "Match Wi-Fi", or "".
+};
 
-/** Password for that network. */
-constexpr const char* kWifiPassword = "your-wifi-password";
+// ---------------------------------------------------------------------------------------------
+// Locations (up to 5; "ATL airport" is always added as well). One line each. The first is where
+// the board starts. 0.0 is a placeholder; the equator is not where you live.
+// ---------------------------------------------------------------------------------------------
+constexpr Location kLocations[] = {
+    {"Home", 0.0, 0.0},
+    // {"Office", 0.0, 0.0},
+};
+
+// ---------------------------------------------------------------------------------------------
+// Wi-Fi networks (up to 5). One line each.
+// ---------------------------------------------------------------------------------------------
+constexpr Network kNetworks[] = {
+    {"your-network-name", "your-wifi-password", "Home"},
+    // {"second-network-name", "second-network-password", "Office"},
+};
 
 // ---------------------------------------------------------------------------------------------
 // OpenSky Network OAuth client. Create one in your OpenSky account settings; it gives you a
@@ -37,16 +58,5 @@ constexpr const char* kOpenSkyClientId = "your-opensky-client-id";
 
 /** OpenSky OAuth client secret. Treat it like a password. */
 constexpr const char* kOpenSkyClientSecret = "your-opensky-client-secret";
-
-// ---------------------------------------------------------------------------------------------
-// Where you are: the center of the area searched for aircraft, and the point distances are
-// measured from. Decimal degrees: north and east are positive, south and west are negative.
-// ---------------------------------------------------------------------------------------------
-
-/** Your latitude, in degrees north. 0.0 is a placeholder; the equator is not where you live. */
-constexpr double kObserverLatDeg = 0.0;
-
-/** Your longitude, in degrees east (negative in the Americas). 0.0 is a placeholder. */
-constexpr double kObserverLonDeg = 0.0;
 
 }  // namespace secrets

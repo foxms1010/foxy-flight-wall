@@ -3,31 +3,33 @@
 
 /**
  * @file root_certs.h
- * @brief The root certificate the CYD trusts when it talks to OpenSky over HTTPS.
+ * @brief The root certificates the CYD trusts for HTTPS.
  *
- * Both opensky-network.org and auth.opensky-network.org present Let's Encrypt certificates
- * that chain up to "ISRG Root X1". The device checks the server against this one root, which
- * is what keeps a stranger on the Wi-Fi from impersonating OpenSky and reading the OAuth
- * secret. Verification is never switched off.
+ * The device checks every server against these, which is what keeps a stranger on the Wi-Fi
+ * from impersonating one and, for OpenSky, reading the OAuth secret. Verification is never
+ * switched off.
  *
- * If OpenSky ever changes certificate authority, HTTPS requests will fail with a certificate
- * error in the serial monitor. Then find the new root (for example by running
- * "openssl s_client -connect opensky-network.org:443 -showcerts"), check its fingerprint
- * against the CA's own website, and replace the text below.
+ *   - ISRG Root X1 (Let's Encrypt): OpenSky and adsbdb.
+ *   - GTS Root R4 (Google Trust Services): the route files on vrs-standing-data.adsb.lol.
+ *
+ * If a server changes certificate authority, requests to it fail with a certificate error in
+ * the serial monitor. Then find the new root (for example with
+ * "openssl s_client -connect <host>:443 -showcerts"), check its fingerprint against the CA's
+ * own website, and add it below.
  */
 #pragma once
 
 namespace root_certs {
 
 /**
- * ISRG Root X1 (Internet Security Research Group), PEM text.
- *   Subject / issuer: C=US, O=Internet Security Research Group, CN=ISRG Root X1
- *   Expires:          4 June 2035
- *   SHA-256:          96:BC:EC:06:26:49:76:F3:74:60:77:9A:CF:28:C5:A7:CF:E8:A3:C0:AA:E1:1A:8F:FC:EE:05:C0:BD:DF:08:C6
- * Source: https://letsencrypt.org/certs/isrgrootx1.pem (fingerprint checked against the value
- * published by Let's Encrypt).
+ * Both roots as one PEM text (the TLS library reads every certificate in it).
+ *
+ * ISRG Root X1: expires 4 June 2035. SHA-256
+ *   96:BC:EC:06:26:49:76:F3:74:60:77:9A:CF:28:C5:A7:CF:E8:A3:C0:AA:E1:1A:8F:FC:EE:05:C0:BD:DF:08:C6
+ * GTS Root R4: expires 22 June 2036. SHA-256
+ *   34:9D:FA:40:58:C5:E2:63:12:3B:39:8A:E7:95:57:3C:4E:13:13:C8:3F:E6:8F:93:55:6C:D5:E8:03:1B:3C:7D
  */
-constexpr const char* kIsrgRootX1Pem = R"PEM(-----BEGIN CERTIFICATE-----
+constexpr const char* kTrustedRootsPem = R"PEM(-----BEGIN CERTIFICATE-----
 MIIFazCCA1OgAwIBAgIRAIIQz7DSQONZRGPgu2OCiwAwDQYJKoZIhvcNAQELBQAw
 TzELMAkGA1UEBhMCVVMxKTAnBgNVBAoTIEludGVybmV0IFNlY3VyaXR5IFJlc2Vh
 cmNoIEdyb3VwMRUwEwYDVQQDEwxJU1JHIFJvb3QgWDEwHhcNMTUwNjA0MTEwNDM4
@@ -57,6 +59,20 @@ oyi3B43njTOQ5yOf+1CceWxG1bQVs5ZufpsMljq4Ui0/1lvh+wjChP4kqKOJ2qxq
 4RgqsahDYVvTH9w7jXbyLeiNdd8XM2w9U/t7y0Ff/9yi0GE44Za4rF2LN9d11TPA
 mRGunUHBcnWEvgJBQl9nJEiU0Zsnvgc/ubhPgXRR4Xq37Z0j4r7g1SgEEzwxA57d
 emyPxgcYxn/eR44/KJ4EBs+lVDR3veyJm+kXQ99b21/+jh5Xos1AnX5iItreGCc=
------END CERTIFICATE-----)PEM";
+-----END CERTIFICATE-----
+-----BEGIN CERTIFICATE-----
+MIICCTCCAY6gAwIBAgINAgPlwGjvYxqccpBQUjAKBggqhkjOPQQDAzBHMQswCQYD
+VQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2VzIExMQzEUMBIG
+A1UEAxMLR1RTIFJvb3QgUjQwHhcNMTYwNjIyMDAwMDAwWhcNMzYwNjIyMDAwMDAw
+WjBHMQswCQYDVQQGEwJVUzEiMCAGA1UEChMZR29vZ2xlIFRydXN0IFNlcnZpY2Vz
+IExMQzEUMBIGA1UEAxMLR1RTIFJvb3QgUjQwdjAQBgcqhkjOPQIBBgUrgQQAIgNi
+AATzdHOnaItgrkO4NcWBMHtLSZ37wWHO5t5GvWvVYRg1rkDdc/eJkTBa6zzuhXyi
+QHY7qca4R9gq55KRanPpsXI5nymfopjTX15YhmUPoYRlBtHci8nHc8iMai/lxKvR
+HYqjQjBAMA4GA1UdDwEB/wQEAwIBhjAPBgNVHRMBAf8EBTADAQH/MB0GA1UdDgQW
+BBSATNbrdP9JNqPV2Py1PsVq8JQdjDAKBggqhkjOPQQDAwNpADBmAjEA6ED/g94D
+9J+uHXqnLrmvT/aDHQ4thQEd0dlq7A/Cr8deVl5c1RxYIigL9zC2L7F8AjEA8GE8
+p/SgguMh1YQdc4acLa/KNJvxn7kjNuK8YAOdgLOaVsjh4rsUecrNIdSUtUlD
+-----END CERTIFICATE-----
+)PEM";
 
 }  // namespace root_certs

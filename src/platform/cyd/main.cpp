@@ -12,13 +12,20 @@
  */
 #include <Arduino.h>  // Serial, delay()
 
+#include <cstdio>  // snprintf
+
+#include "app/address_book.h"
 #include "app/adsbdb_client.h"
 #include "app/app.h"
+#include "app/demo_flights.h"
+#include "app/settings.h"
 #include "app/flight_enricher.h"
 #include "app/opensky_fetcher.h"
 #include "app/route_cache.h"
+#include "app/strings.h"
 #include "platform/cyd/background_flight_source.h"
 #include "platform/cyd/cyd_http_client.h"
+#include "platform/cyd/nvs_settings_store.h"
 #include "platform/cyd/platform_config.h"
 
 // secrets.h is gitignored, so a fresh clone doesn't have it. Fail the build with instructions
@@ -33,18 +40,26 @@ namespace {
 /** Retry interval while halted after a failed start, in milliseconds. */
 constexpr uint32_t kHaltDelayMs = 1000;
 
+NvsSettingsStore s_prefs_store(platform_cfg::kNvsKey);
+NvsSettingsStore s_book_store(platform_cfg::kNvsBookKey);
+AddressBook s_seed = book_empty();  // filled from secrets.h by fill_seed()
+
 // Static storage on purpose: these hold tens of KB of buffers (too big for the loop task's
 // stack), and they must outlive setup(). Declaration order is construction order.
-CydHttpClient s_http(secrets::kWifiSsid, secrets::kWifiPassword);
+CydHttpClient s_http;
 OpenSkyFetcher s_fetcher(s_http, OpenSkyConfig{secrets::kOpenSkyClientId, secrets::kOpenSkyClientSecret,
-                                              GeoPoint{secrets::kObserverLatDeg, secrets::kObserverLonDeg},
+                                              GeoPoint{secrets::kLocations[0].lat, secrets::kLocations[0].lon},
                                               app_cfg::kSearchRadiusKm});
+VrsClient s_vrs(s_http);        // route files
 AdsbdbClient s_adsbdb(s_http);  // same HTTPS client: only the fetch task uses it, one request at a time
 RouteCache s_route_cache(app_cfg::kRouteCacheTtlMs);
+AirlineCache s_airline_cache(app_cfg::kRouteCacheTtlMs);
 AircraftCache s_aircraft_cache(app_cfg::kRouteCacheTtlMs);
-FlightEnricher s_enricher(s_adsbdb, s_route_cache, s_aircraft_cache, app_cfg::kLookupsPerRefresh,
-                          GeoPoint{secrets::kObserverLatDeg, secrets::kObserverLonDeg});
-BackgroundFlightSource s_source(s_fetcher, s_enricher);
+FlightEnricher s_enricher(s_vrs, s_adsbdb, s_route_cache, s_airline_cache, s_aircraft_cache, app_cfg::kLookupsPerRefresh,
+                          GeoPoint{secrets::kLocations[0].lat, secrets::kLocations[0].lon});
+// On the heap, not static: it holds a whole flight list, and static RAM (about 124 KB here) is
+// nearly full while the heap has room. Made once in setup() and never freed.
+BackgroundFlightSource* s_source = nullptr;
 
 /**
  * @brief Prints a message to the serial monitor and stops, for startup failures.
@@ -61,6 +76,47 @@ BackgroundFlightSource s_source(s_fetcher, s_enricher);
     }
 }
 
+/**
+ * @brief Adds one location from secrets.h to the preloaded entries.
+ */
+void seed_location(const char* name, double lat, double lon) {
+    UserPrefs unused = prefs_defaults();
+    LocationEntry entry{};
+    snprintf(entry.name, sizeof(entry.name), "%s", name);
+    entry.lat_deg = lat;
+    entry.lon_deg = lon;
+    if (book_put_location(s_seed, -1, entry, unused) != BookError::kOk) {
+        Serial.println("Settings: a location in secrets.h was skipped (duplicate name or bad value)");
+    }
+}
+
+/**
+ * @brief Adds one network from secrets.h to the preloaded entries.
+ */
+void seed_network(const char* name, const char* password, const char* location) {
+    UserPrefs unused = prefs_defaults();
+    NetworkEntry entry{};
+    snprintf(entry.name, sizeof(entry.name), "%s", name);
+    snprintf(entry.password, sizeof(entry.password), "%s", password);
+    snprintf(entry.location, sizeof(entry.location), "%s", location);
+    if (book_put_network(s_seed, -1, entry, unused) != BookError::kOk) {
+        Serial.println("Settings: a network in secrets.h was skipped (duplicate name or short password)");
+    }
+}
+
+/**
+ * @brief Builds the entries the settings screens start with, until one is edited on screen.
+ */
+void fill_seed() {
+    for (const secrets::Location& location : secrets::kLocations) {
+        seed_location(location.name, location.lat, location.lon);
+    }
+    seed_location(strings::kDemoLocationName, demo::kObserver.lat_deg, demo::kObserver.lon_deg);  // public place
+    for (const secrets::Network& network : secrets::kNetworks) {
+        seed_network(network.ssid, network.password, network.location);
+    }
+}
+
 }  // namespace
 
 /**
@@ -70,11 +126,14 @@ BackgroundFlightSource s_source(s_fetcher, s_enricher);
 void setup() {
     Serial.begin(platform_cfg::kSerialBaud);
 
-    app_set_observer(GeoPoint{secrets::kObserverLatDeg, secrets::kObserverLonDeg});
-    if (!s_source.start()) {
+    fill_seed();
+    app_use_settings(&s_prefs_store, &s_book_store, &s_seed);
+    s_source = new BackgroundFlightSource(s_fetcher, s_enricher, s_http);
+    if (!s_source->start()) {
         halt("Could not start the fetch task (out of memory)");
     }
-    app_use_flight_source(&s_source);  // the app asks for its first flights during app_setup()
+    app_use_flight_source(s_source);  // the app asks for its first flights during app_setup()
+    app_use_network_scanner(s_source);  // only after s_source exists
 
     if (!app_setup()) {
         // app.h: false means the HAL failed and nothing was built, so loop() must not run app_loop().
