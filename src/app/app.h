@@ -44,12 +44,12 @@ constexpr uint32_t kPollIntervalMs = 30000;
 constexpr double kSearchRadiusKm = 30.0;
 
 /**
- * How many new callsigns one refresh may look up on adsbdb. The first lookup of a batch pays
+ * How many new routes, and separately how many new aircraft, one refresh may look up on adsbdb. The first lookup of a batch pays
  * a slow TLS handshake (about 12 s on the CYD), but the rest reuse its connection and take
  * about 0.2 s each, so this can be generous. It runs after the cards are shown, so a bigger
  * number delays routes, not the display. A busy sky still fills in over several refreshes.
  */
-constexpr size_t kRouteLookupsPerRefresh = 6;
+constexpr size_t kLookupsPerRefresh = 6;
 
 /**
  * How long a looked-up route (or "unknown") is remembered, in ms: 6 hours. Airlines reuse a
@@ -58,7 +58,7 @@ constexpr size_t kRouteLookupsPerRefresh = 6;
 constexpr uint32_t kRouteCacheTtlMs = 6u * 60u * 60u * 1000u;
 
 /**
- * Most aircraft the app keeps at once. Each Flight is about 170 bytes (route text included),
+ * Most aircraft the app keeps at once. Each Flight is about 230 bytes (route and aircraft text included),
  * and two lists of this size live in static RAM, which is limited to about 125 KB on the CYD,
  * so keep this modest. A 30 km radius rarely holds more; extra aircraft are ignored.
  */

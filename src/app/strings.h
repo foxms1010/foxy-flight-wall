@@ -17,23 +17,28 @@ namespace strings {
 // Only ASCII is used, because the built-in LVGL font has no degree sign or em dash.
 // ---------------------------------------------------------------------------------------------
 
-/** Altitude line. `%ld` is feet. */
-constexpr const char* kAltitudeFmt = "Altitude  %ld ft";
+/** Small captions above the three numbers. */
+constexpr const char* kAltitudeCaption = "ALTITUDE";
+constexpr const char* kSpeedCaption = "SPEED";
+constexpr const char* kHeadingCaption = "HEADING";
 
-/** Altitude line when the aircraft didn't report one. */
-constexpr const char* kAltitudeUnknown = "Altitude  --";
+/** Altitude value. `%ld` is feet. */
+constexpr const char* kAltitudeFmt = "%ld ft";
 
-/** Speed line. `%ld` is knots. */
-constexpr const char* kSpeedFmt = "Speed  %ld kt";
+/** Altitude value when the aircraft didn't report one. */
+constexpr const char* kAltitudeUnknown = "--";
 
-/** Speed line when unknown. */
-constexpr const char* kSpeedUnknown = "Speed  --";
+/** Speed value. `%ld` is knots. */
+constexpr const char* kSpeedFmt = "%ld kt";
 
-/** Heading line. `%ld` is degrees from north. */
-constexpr const char* kHeadingFmt = "Heading  %ld deg";
+/** Speed value when unknown. */
+constexpr const char* kSpeedUnknown = "--";
 
-/** Heading line when unknown. */
-constexpr const char* kHeadingUnknown = "Heading  --";
+/** Heading value. `%ld` is degrees from north. */
+constexpr const char* kHeadingFmt = "%ld deg";
+
+/** Heading value when unknown. */
+constexpr const char* kHeadingUnknown = "--";
 
 /** Distance line. `%.1f` is km from the viewer. */
 constexpr const char* kDistanceFmt = "%.1f km away";
@@ -44,8 +49,14 @@ constexpr const char* kDistanceUnknown = "-- km away";
 /** Shown instead of a callsign when the aircraft didn't send one. */
 constexpr const char* kNoCallsign = "(no callsign)";
 
+/** Airline line for a flight with no airline. `%s` is the registered owner. */
+constexpr const char* kPrivateOwnerFmt = "Private: %s";
+
 /** Route line. The two `%s` are the departure and arrival airport codes, e.g. "BOS > ATL". */
 constexpr const char* kRouteFmt = "%s > %s";
+
+/** Route line when the listed route doesn't fit where the aircraft is. */
+constexpr const char* kRouteUnknown = "Unknown route";
 
 /** Which card of how many, e.g. "2 / 23". Both `%u` are 1-based counts. */
 constexpr const char* kCardPositionFmt = "%u / %u";

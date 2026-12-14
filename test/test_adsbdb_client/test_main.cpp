@@ -51,7 +51,7 @@ void test_found() {
     g_http.enqueue(200, g_dal);
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kFound == client.lookup("DAL1132", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kFound == client.lookup("DAL1132", &g_route));
 
     TEST_ASSERT_TRUE(g_route.known);
     TEST_ASSERT_EQUAL_STRING("Delta Air Lines", g_route.airline);
@@ -69,7 +69,7 @@ void test_404_is_unknown() {
     g_http.enqueue(404, R"({"response":"unknown callsign"})");
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup("ZZZ9999", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup("ZZZ9999", &g_route));
 
     TEST_ASSERT_FALSE(g_route.known);
 }
@@ -81,7 +81,7 @@ void test_400_is_unknown() {
     g_http.enqueue(400, R"({"response":"invalid callsign: X"})");
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup("X", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup("X", &g_route));
 }
 
 /**
@@ -91,7 +91,7 @@ void test_server_error_is_failure() {
     g_http.enqueue(503, "Service Unavailable");
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kFailed == client.lookup("DAL1132", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kFailed == client.lookup("DAL1132", &g_route));
     TEST_ASSERT_FALSE(g_route.known);
 }
 
@@ -102,7 +102,7 @@ void test_no_network_is_failure() {
     g_http.enqueue_transport_failure();
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kFailed == client.lookup("DAL1132", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kFailed == client.lookup("DAL1132", &g_route));
 }
 
 /**
@@ -112,7 +112,7 @@ void test_garbled_reply_is_failure() {
     g_http.enqueue(200, R"({"response":{"flightroute":{"airline":{"name":"Del)");
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kFailed == client.lookup("DAL1132", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kFailed == client.lookup("DAL1132", &g_route));
 }
 
 /**
@@ -122,7 +122,7 @@ void test_truncated_reply_is_failure() {
     g_http.enqueue(200, g_dal, /*truncated=*/true);
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kFailed == client.lookup("DAL1132", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kFailed == client.lookup("DAL1132", &g_route));
 }
 
 /**
@@ -135,7 +135,7 @@ void test_200_without_route_is_failure() {
     g_http.enqueue(200, R"({"response":"unknown callsign"})");
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kFailed == client.lookup("ZZZ9999", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kFailed == client.lookup("ZZZ9999", &g_route));
 }
 
 /**
@@ -146,13 +146,56 @@ void test_200_without_route_is_failure() {
 void test_invalid_callsigns_make_no_request() {
     AdsbdbClient client(g_http);
 
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup("", &g_route));
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup("BAD CALL", &g_route));
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup("A/B", &g_route));
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup("DAL1132?x=1", &g_route));
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup("TOOLONGCALL", &g_route));
-    TEST_ASSERT_TRUE(RouteLookup::kUnknown == client.lookup(nullptr, &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup("", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup("BAD CALL", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup("A/B", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup("DAL1132?x=1", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup("TOOLONGCALL", &g_route));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup(nullptr, &g_route));
 
+    TEST_ASSERT_EQUAL_size_t(0, g_http.request_count());
+}
+
+/**
+ * @brief An aircraft is looked up by its ICAO 24-bit address.
+ */
+void test_aircraft_found() {
+    g_http.enqueue(200, R"({"response":{"aircraft":{"manufacturer":"Cirrus","type":"SR22T",)"
+                        R"("registered_owner":"Example Aviation LLC"}}})");
+    AdsbdbClient client(g_http);
+    AircraftInfo info{};
+
+    TEST_ASSERT_TRUE(LookupResult::kFound == client.lookup_aircraft("adecb6", &info));
+
+    TEST_ASSERT_EQUAL_STRING("Cirrus SR22T", info.type);
+    TEST_ASSERT_EQUAL_STRING("https://api.adsbdb.com/v0/aircraft/adecb6", g_http.request(0).url);
+}
+
+/**
+ * @brief An aircraft adsbdb doesn't know is a definite answer; a server error is not.
+ */
+void test_aircraft_unknown_and_failed() {
+    g_http.enqueue(404, R"({"response":"unknown aircraft"})");
+    g_http.enqueue(503, "Service Unavailable");
+    AdsbdbClient client(g_http);
+    AircraftInfo info{};
+
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup_aircraft("ffffff", &info));
+    TEST_ASSERT_TRUE(LookupResult::kFailed == client.lookup_aircraft("ffffff", &info));
+    TEST_ASSERT_FALSE(info.known);
+}
+
+/**
+ * @brief Anything that isn't 6 hex digits is never put in a URL.
+ */
+void test_bad_address_makes_no_request() {
+    AdsbdbClient client(g_http);
+    AircraftInfo info{};
+
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup_aircraft("", &info));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup_aircraft("a/b?c=", &info));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup_aircraft("adecb6a", &info));
+    TEST_ASSERT_TRUE(LookupResult::kUnknown == client.lookup_aircraft(nullptr, &info));
     TEST_ASSERT_EQUAL_size_t(0, g_http.request_count());
 }
 
@@ -172,5 +215,8 @@ int main() {
     RUN_TEST(test_truncated_reply_is_failure);
     RUN_TEST(test_200_without_route_is_failure);
     RUN_TEST(test_invalid_callsigns_make_no_request);
+    RUN_TEST(test_aircraft_found);
+    RUN_TEST(test_aircraft_unknown_and_failed);
+    RUN_TEST(test_bad_address_makes_no_request);
     return UNITY_END();
 }

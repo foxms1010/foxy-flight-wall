@@ -32,8 +32,11 @@ constexpr size_t kAirlineSize = 24 + 1;
 /** IATA airport code, e.g. "ATL": always 3 letters. */
 constexpr size_t kIataSize = 3 + 1;
 
-/** City an airport serves, e.g. "Atlanta". Longer names are cut short. */
-constexpr size_t kCitySize = 20 + 1;
+/** Aircraft type, e.g. "Cirrus SR22T". Longer names are cut short. */
+constexpr size_t kAircraftTypeSize = 27 + 1;
+
+/** Registered owner of an aircraft. Longer names are cut short. */
+constexpr size_t kOwnerSize = 32 + 1;
 
 }  // namespace flight_limits
 
@@ -45,11 +48,26 @@ constexpr size_t kCitySize = 20 + 1;
  */
 struct FlightRoute {
     bool known;                                       ///< True if a route record was found.
+    bool checked;                                     ///< True once adsbdb has answered, found or not.
     char airline[flight_limits::kAirlineSize];        ///< Operating airline; "" if not listed.
     char origin_iata[flight_limits::kIataSize];       ///< Departure airport code; "" if unknown.
-    char origin_city[flight_limits::kCitySize];       ///< Departure city; "" if unknown.
     char destination_iata[flight_limits::kIataSize];  ///< Arrival airport code; "" if unknown.
-    char destination_city[flight_limits::kCitySize];  ///< Arrival city; "" if unknown.
+    bool has_airports;      ///< True if both airport positions below are known.
+    float origin_lat_deg;   ///< Departure airport latitude.
+    float origin_lon_deg;   ///< Departure airport longitude.
+    float destination_lat_deg;  ///< Arrival airport latitude.
+    float destination_lon_deg;  ///< Arrival airport longitude.
+};
+
+/**
+ * @brief What the aircraft itself is, looked up by its ICAO 24-bit address.
+ *
+ * From adsbdb's aircraft register, not the ADS-B broadcast. Either text field may be empty.
+ */
+struct AircraftInfo {
+    bool known;                                  ///< True if an aircraft record was found.
+    char type[flight_limits::kAircraftTypeSize];  ///< Maker and model; "" if not listed.
+    char owner[flight_limits::kOwnerSize];        ///< Registered owner; "" if not listed.
 };
 
 /**
@@ -69,4 +87,5 @@ struct Flight {
     float heading_deg;      ///< True track, degrees clockwise from north. NaN if unknown.
     bool on_ground;         ///< True if the aircraft reports being on the ground.
     FlightRoute route;      ///< Airline and route, filled in separately. route.known is false until then.
+    AircraftInfo aircraft;  ///< Type and owner, filled in separately like route.
 };

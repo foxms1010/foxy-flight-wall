@@ -39,6 +39,12 @@ constexpr const char* kFoundBody =
 
 static FakeHttpClient g_http;
 static RouteCache g_cache(kTtl);
+static AircraftCache g_aircraft(kTtl);
+
+/** A found-aircraft answer, as adsbdb would send it. */
+constexpr const char* kAircraftBody =
+    R"({"response":{"aircraft":{"manufacturer":"Cirrus","type":"SR22T",)"
+    R"("registered_owner":"Example Aviation LLC"}}})";
 
 /**
  * @brief Builds a flight at a given latitude (longitude 0), so its distance is easy to order.
@@ -74,6 +80,7 @@ static bool request_was_for(size_t i, const char* callsign) {
 void setUp() {
     g_http = FakeHttpClient{};
     g_cache = RouteCache(kTtl);
+    g_aircraft = AircraftCache(kTtl);
 }
 
 void tearDown() {}
@@ -88,7 +95,7 @@ void test_apply_cached_copies_routes_without_requests() {
     g_cache.put_known("NEAR", route, kNow);
     Flight flights[] = {make_flight("NEAR", 1.0)};
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 3, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
 
     enricher.apply_cached(flights, 1, kNow);
 
@@ -105,7 +112,7 @@ void test_fill_cache_looks_up_closest_first() {
     g_http.enqueue(200, kFoundBody);
     g_http.enqueue(200, kFoundBody);
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 2, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 2, kObserver);
 
     enricher.fill_cache(flights, 3, kNow);
 
@@ -121,7 +128,7 @@ void test_new_routes_appear_on_next_apply() {
     Flight shown[] = {make_flight("NEAR", 1.0), make_flight("FAR", 3.0)};
     g_http.enqueue(200, kFoundBody);
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 1, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 1, kObserver);
 
     enricher.fill_cache(shown, 2, kNow);
 
@@ -133,7 +140,6 @@ void test_new_routes_appear_on_next_apply() {
     TEST_ASSERT_TRUE(next_refresh[0].route.known);
     TEST_ASSERT_EQUAL_STRING("Alpha Air", next_refresh[0].route.airline);
     TEST_ASSERT_EQUAL_STRING("AAA", next_refresh[0].route.origin_iata);
-    TEST_ASSERT_EQUAL_STRING("Alphaville", next_refresh[0].route.origin_city);
     TEST_ASSERT_FALSE(next_refresh[1].route.known);  // FAR was over budget
 }
 
@@ -146,7 +152,7 @@ void test_remaining_flights_fill_in_on_later_passes() {
     g_http.enqueue(200, kFoundBody);
     g_http.enqueue(200, kFoundBody);
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 2, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 2, kObserver);
 
     enricher.fill_cache(flights, 3, kNow);
     TEST_ASSERT_EQUAL_size_t(2, g_http.request_count());
@@ -164,7 +170,7 @@ void test_skips_flights_that_get_no_card() {
     const Flight flights[] = {make_flight("GROUND", 1.0, /*on_ground=*/true), make_flight("NOPOS", NAN),
                               make_flight("", 2.0)};
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 3, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
 
     enricher.fill_cache(flights, 3, kNow);
 
@@ -177,7 +183,7 @@ void test_skips_flights_that_get_no_card() {
 void test_unknown_callsign_is_not_asked_twice() {
     g_http.enqueue(404, R"({"response":"unknown callsign"})");
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 3, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
     const Flight flights[] = {make_flight("N153CJ", 1.0)};
 
     enricher.fill_cache(flights, 1, kNow);
@@ -196,7 +202,7 @@ void test_unknown_callsign_is_not_asked_twice() {
 void test_failure_stops_pass_and_is_retried() {
     g_http.enqueue(503, "Service Unavailable");
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 3, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
     const Flight flights[] = {make_flight("A", 1.0), make_flight("B", 2.0)};
 
     enricher.fill_cache(flights, 2, kNow);
@@ -217,12 +223,64 @@ void test_failure_stops_pass_and_is_retried() {
  */
 void test_empty_list() {
     AdsbdbClient client(g_http);
-    FlightEnricher enricher(client, g_cache, 3, kObserver);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
 
     enricher.apply_cached(nullptr, 0, kNow);
     enricher.fill_cache(nullptr, 0, kNow);
 
     TEST_ASSERT_EQUAL_size_t(0, g_http.request_count());
+}
+
+/**
+ * @brief An unknown route still counts as checked, so the card may call the flight private.
+ */
+void test_apply_marks_answered_routes_checked() {
+    g_cache.put_unknown("NEAR", kNow);
+    Flight flights[] = {make_flight("NEAR", 1.0), make_flight("NEW", 2.0)};
+    AdsbdbClient client(g_http);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
+
+    enricher.apply_cached(flights, 2, kNow);
+
+    TEST_ASSERT_TRUE(flights[0].route.checked);
+    TEST_ASSERT_FALSE(flights[1].route.checked);
+}
+
+/**
+ * @brief After the routes, aircraft are looked up too and reach the flights on the next apply.
+ */
+void test_aircraft_are_looked_up_after_routes() {
+    Flight flight = make_flight("NEAR", 1.0);
+    strncpy(flight.icao24, "adecb6", sizeof(flight.icao24) - 1);
+    g_http.enqueue(200, kFoundBody);
+    g_http.enqueue(200, kAircraftBody);
+    AdsbdbClient client(g_http);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
+
+    enricher.fill_cache(&flight, 1, kNow);
+    enricher.fill_cache(&flight, 1, kNow + 30000);  // both remembered: no new requests
+    enricher.apply_cached(&flight, 1, kNow + 30000);
+
+    TEST_ASSERT_EQUAL_size_t(2, g_http.request_count());
+    TEST_ASSERT_TRUE(request_was_for(1, "adecb6"));
+    TEST_ASSERT_EQUAL_STRING("Cirrus SR22T", flight.aircraft.type);
+    TEST_ASSERT_EQUAL_STRING("Example Aviation LLC", flight.aircraft.owner);
+}
+
+/**
+ * @brief An aircraft with no callsign still gets its type and owner.
+ */
+void test_aircraft_without_callsign_is_looked_up() {
+    Flight flight = make_flight("", 1.0);
+    strncpy(flight.icao24, "adecb6", sizeof(flight.icao24) - 1);
+    g_http.enqueue(200, kAircraftBody);
+    AdsbdbClient client(g_http);
+    FlightEnricher enricher(client, g_cache, g_aircraft, 3, kObserver);
+
+    enricher.fill_cache(&flight, 1, kNow);
+    enricher.apply_cached(&flight, 1, kNow);
+
+    TEST_ASSERT_EQUAL_STRING("Cirrus SR22T", flight.aircraft.type);
 }
 
 /**
@@ -240,5 +298,8 @@ int main() {
     RUN_TEST(test_unknown_callsign_is_not_asked_twice);
     RUN_TEST(test_failure_stops_pass_and_is_retried);
     RUN_TEST(test_empty_list);
+    RUN_TEST(test_apply_marks_answered_routes_checked);
+    RUN_TEST(test_aircraft_are_looked_up_after_routes);
+    RUN_TEST(test_aircraft_without_callsign_is_looked_up);
     return UNITY_END();
 }

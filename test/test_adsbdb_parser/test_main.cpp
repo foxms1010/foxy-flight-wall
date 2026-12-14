@@ -57,9 +57,7 @@ void test_parses_full_route() {
     TEST_ASSERT_TRUE(g_route.known);
     TEST_ASSERT_EQUAL_STRING("Delta Air Lines", g_route.airline);
     TEST_ASSERT_EQUAL_STRING("BOS", g_route.origin_iata);
-    TEST_ASSERT_EQUAL_STRING("Boston", g_route.origin_city);
     TEST_ASSERT_EQUAL_STRING("ATL", g_route.destination_iata);
-    TEST_ASSERT_EQUAL_STRING("Atlanta", g_route.destination_city);
 }
 
 /**
@@ -113,7 +111,6 @@ void test_long_text_is_truncated() {
 
     TEST_ASSERT_EQUAL_size_t(flight_limits::kAirlineSize - 1, strlen(g_route.airline));
     TEST_ASSERT_EQUAL_size_t(flight_limits::kIataSize - 1, strlen(g_route.origin_iata));
-    TEST_ASSERT_EQUAL_size_t(flight_limits::kCitySize - 1, strlen(g_route.origin_city));
     TEST_ASSERT_EQUAL_STRING("XYZ", g_route.destination_iata);
 }
 
@@ -127,7 +124,6 @@ void test_missing_airports_are_empty() {
 
     TEST_ASSERT_EQUAL_STRING("Acme Air", g_route.airline);
     TEST_ASSERT_EQUAL_STRING("", g_route.origin_iata);
-    TEST_ASSERT_EQUAL_STRING("", g_route.destination_city);
 }
 
 /**
@@ -136,6 +132,75 @@ void test_missing_airports_are_empty() {
 void test_null_arguments_fail() {
     TEST_ASSERT_FALSE(parse_adsbdb_route(nullptr, 0, &g_route));
     TEST_ASSERT_FALSE(parse_adsbdb_route("{}", 2, nullptr));
+}
+
+/**
+ * @brief A real aircraft record gives "maker model" and the registered owner.
+ */
+void test_parses_aircraft() {
+    load("adsbdb_aircraft_adecb6.json");
+    AircraftInfo info;
+
+    TEST_ASSERT_TRUE(parse_adsbdb_aircraft(g_json, g_len, &info));
+
+    TEST_ASSERT_TRUE(info.known);
+    TEST_ASSERT_EQUAL_STRING("Boeing 717 2BD", info.type);
+    TEST_ASSERT_EQUAL_STRING("Delta Air Lines", info.owner);
+}
+
+/**
+ * @brief When maker and model don't both fit, the model alone is kept.
+ */
+void test_long_maker_is_dropped() {
+    const char kJson[] = R"({"response":{"aircraft":{"manufacturer":"Raytheon Aircraft Company",)"
+                         R"("type":"King Air B200","registered_owner":null}}})";
+    AircraftInfo info;
+
+    TEST_ASSERT_TRUE(parse_adsbdb_aircraft(kJson, strlen(kJson), &info));
+
+    TEST_ASSERT_EQUAL_STRING("King Air B200", info.type);
+    TEST_ASSERT_EQUAL_STRING("", info.owner);
+}
+
+/**
+ * @brief "unknown aircraft" is not a record: false, and the output is cleared.
+ */
+void test_unknown_aircraft_is_not_a_record() {
+    const char kJson[] = R"({"response":"unknown aircraft"})";
+    AircraftInfo info;
+    memset(&info, 0xFF, sizeof(info));
+
+    TEST_ASSERT_FALSE(parse_adsbdb_aircraft(kJson, strlen(kJson), &info));
+
+    TEST_ASSERT_FALSE(info.known);
+    TEST_ASSERT_EQUAL_STRING("", info.type);
+}
+
+/**
+ * @brief Both airports' positions are read, for the route check.
+ */
+void test_parses_airport_positions() {
+    load("adsbdb_callsign_dal1132.json");
+
+    TEST_ASSERT_TRUE(parse_adsbdb_route(g_json, g_len, &g_route));
+
+    TEST_ASSERT_TRUE(g_route.has_airports);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 42.3643f, g_route.origin_lat_deg);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -71.0052f, g_route.origin_lon_deg);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, 33.6367f, g_route.destination_lat_deg);
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -84.4281f, g_route.destination_lon_deg);
+}
+
+/**
+ * @brief An airport without coordinates means the route can't be checked.
+ */
+void test_missing_position_means_no_airports() {
+    const char kJson[] = R"({"response":{"flightroute":{"origin":{"iata_code":"AAA","latitude":1.0,)"
+                         R"("longitude":2.0},"destination":{"iata_code":"BBB"}}}})";
+
+    TEST_ASSERT_TRUE(parse_adsbdb_route(kJson, strlen(kJson), &g_route));
+
+    TEST_ASSERT_FALSE(g_route.has_airports);
 }
 
 /**
@@ -152,5 +217,10 @@ int main() {
     RUN_TEST(test_long_text_is_truncated);
     RUN_TEST(test_missing_airports_are_empty);
     RUN_TEST(test_null_arguments_fail);
+    RUN_TEST(test_parses_aircraft);
+    RUN_TEST(test_parses_airport_positions);
+    RUN_TEST(test_missing_position_means_no_airports);
+    RUN_TEST(test_long_maker_is_dropped);
+    RUN_TEST(test_unknown_aircraft_is_not_a_record);
     return UNITY_END();
 }

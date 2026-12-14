@@ -41,7 +41,8 @@ OpenSkyFetcher s_fetcher(s_http, OpenSkyConfig{secrets::kOpenSkyClientId, secret
                                               app_cfg::kSearchRadiusKm});
 AdsbdbClient s_adsbdb(s_http);  // same HTTPS client: only the fetch task uses it, one request at a time
 RouteCache s_route_cache(app_cfg::kRouteCacheTtlMs);
-FlightEnricher s_enricher(s_adsbdb, s_route_cache, app_cfg::kRouteLookupsPerRefresh,
+AircraftCache s_aircraft_cache(app_cfg::kRouteCacheTtlMs);
+FlightEnricher s_enricher(s_adsbdb, s_route_cache, s_aircraft_cache, app_cfg::kLookupsPerRefresh,
                           GeoPoint{secrets::kObserverLatDeg, secrets::kObserverLonDeg});
 BackgroundFlightSource s_source(s_fetcher, s_enricher);
 

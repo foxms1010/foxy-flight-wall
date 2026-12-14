@@ -8,7 +8,7 @@
 #include "app/adsbdb_client.h"
 
 #include <cstdio>   // snprintf
-#include <cstring>  // strlen
+#include <cstring>  // strlen, strspn
 
 #include "app/adsbdb_parser.h"
 
@@ -49,6 +49,19 @@ bool is_plausible_callsign(const char* callsign) {
     return true;
 }
 
+/**
+ * @brief Whether @p icao24 is exactly 6 hex digits.
+ *
+ * @param icao24  Text to check, may be nullptr.
+ * @return True if it is safe to put in the URL.
+ */
+bool is_icao24(const char* icao24) {
+    if (icao24 == nullptr || strlen(icao24) != flight_limits::kIcao24Size - 1) {
+        return false;
+    }
+    return strspn(icao24, "0123456789abcdefABCDEF") == flight_limits::kIcao24Size - 1;
+}
+
 }  // namespace
 
 /**
@@ -60,36 +73,62 @@ AdsbdbClient::AdsbdbClient(HttpClient& http) : http_(http) {
 }
 
 /**
- * @brief Looks up one callsign. See adsbdb_client.h.
+ * @brief One GET, with adsbdb's status codes turned into a LookupResult. See adsbdb_client.h.
  */
-RouteLookup AdsbdbClient::lookup(const char* callsign, FlightRoute* route) {
-    *route = FlightRoute{};  // always hand back a clean route unless we find one
-    if (!is_plausible_callsign(callsign)) {
-        return RouteLookup::kUnknown;  // can't be real: don't spend a request on it
-    }
-
-    const int len = snprintf(url_, sizeof(url_), adsbdb_cfg::kCallsignUrlFmt, adsbdb_cfg::kBaseUrl, callsign);
+LookupResult AdsbdbClient::get(const char* url_fmt, const char* key, size_t* body_len) {
+    const int len = snprintf(url_, sizeof(url_), url_fmt, adsbdb_cfg::kBaseUrl, key);
     if (len < 0 || static_cast<size_t>(len) >= sizeof(url_)) {
-        return RouteLookup::kFailed;
+        return LookupResult::kFailed;
     }
 
     const HttpRequest request{HttpMethod::kGet, url_, nullptr, nullptr};
     HttpResponse response{};
     if (!http_.send(request, response_, sizeof(response_), &response)) {
-        return RouteLookup::kFailed;  // no network
+        return LookupResult::kFailed;  // no network
     }
     if (response.truncated) {
-        return RouteLookup::kFailed;  // half a JSON document is worse than none
+        return LookupResult::kFailed;  // half a JSON document is worse than none
     }
-
     if (response.status == kStatusNotFound || response.status == kStatusBadRequest) {
-        return RouteLookup::kUnknown;  // adsbdb's definite "I don't know this callsign"
+        return LookupResult::kUnknown;  // adsbdb's definite "I don't know this one"
     }
     if (response.status != kStatusOk) {
-        return RouteLookup::kFailed;  // server trouble: try again later
+        return LookupResult::kFailed;  // server trouble: try again later
     }
+    *body_len = response.body_len;
+    return LookupResult::kFound;
+}
 
+/**
+ * @brief Looks up one callsign. See adsbdb_client.h.
+ */
+LookupResult AdsbdbClient::lookup(const char* callsign, FlightRoute* route) {
+    *route = FlightRoute{};  // always hand back a clean route unless we find one
+    if (!is_plausible_callsign(callsign)) {
+        return LookupResult::kUnknown;  // can't be real: don't spend a request on it
+    }
+    size_t body_len = 0;
+    const LookupResult result = get(adsbdb_cfg::kCallsignUrlFmt, callsign, &body_len);
+    if (result != LookupResult::kFound) {
+        return result;
+    }
     // A 200 that isn't a route is unexpected (unknown callsigns get a 404), so it is treated as
     // a failure to retry rather than remembered as "unknown".
-    return parse_adsbdb_route(response_, response.body_len, route) ? RouteLookup::kFound : RouteLookup::kFailed;
+    return parse_adsbdb_route(response_, body_len, route) ? LookupResult::kFound : LookupResult::kFailed;
+}
+
+/**
+ * @brief Looks up one aircraft. See adsbdb_client.h.
+ */
+LookupResult AdsbdbClient::lookup_aircraft(const char* icao24, AircraftInfo* info) {
+    *info = AircraftInfo{};
+    if (!is_icao24(icao24)) {
+        return LookupResult::kUnknown;
+    }
+    size_t body_len = 0;
+    const LookupResult result = get(adsbdb_cfg::kAircraftUrlFmt, icao24, &body_len);
+    if (result != LookupResult::kFound) {
+        return result;
+    }
+    return parse_adsbdb_aircraft(response_, body_len, info) ? LookupResult::kFound : LookupResult::kFailed;
 }

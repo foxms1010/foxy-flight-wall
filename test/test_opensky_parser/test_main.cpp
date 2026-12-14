@@ -184,7 +184,6 @@ void test_parsed_flights_have_no_route() {
     TEST_ASSERT_FALSE(g_flights[0].route.known);
     TEST_ASSERT_EQUAL_STRING("", g_flights[0].route.airline);
     TEST_ASSERT_EQUAL_STRING("", g_flights[0].route.origin_iata);
-    TEST_ASSERT_EQUAL_STRING("", g_flights[0].route.destination_city);
 }
 
 /**
