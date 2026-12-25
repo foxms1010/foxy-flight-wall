@@ -16,6 +16,9 @@
 #include <cstring>  // strcmp, strncpy
 
 #include "app/flight_card.h"  // units::kMilesPerKm
+#include "app/hal.h"
+#include "app/local_time.h"
+#include "app/quiet_hours.h"
 #include "app/strings.h"
 #include "app/theme.h"
 
@@ -32,6 +35,8 @@ enum class Page {
     kLocationForm,  ///< One location's fields.
     kPickUsual,     ///< Choosing a network's usual location.
     kKeyboard,      ///< Typing one field.
+    kTime,          ///< The screen-off or screen-on time.
+    kUpdate,        ///< Update over Wi-Fi.
 };
 
 /** What the keyboard page is typing. */
@@ -39,9 +44,14 @@ enum class Input { kNetworkName, kPassword, kLocationName, kLatitude, kLongitude
 
 /** How often the scan page asks whether the scan has finished, in ms. */
 constexpr uint32_t kScanPollMs = 500;
+constexpr uint32_t kClockPollMs = 1000;  ///< How often "Time now" is refreshed.
+constexpr uint32_t kUpdatePollMs = 500;  ///< How often the Update page is refreshed.
 
 /** The values on the Display page. */
 enum class Field { kRadius, kCardTime, kBrightness, kUnits };
+
+/** One part of a time of day. */
+enum class TimePart { kHour, kMinute, kAmPm };
 
 /** Sizes for one class of screen. */
 struct Metrics {
@@ -66,6 +76,7 @@ SettingsContext s_context{};        ///< Set by settings_screen_open().
 lv_obj_t* s_screen = nullptr;       ///< The page showing, or nullptr when closed.
 lv_obj_t* s_previous = nullptr;     ///< The screen to go back to.
 Page s_page = Page::kMenu;          ///< Which page s_screen is.
+lv_obj_t* s_list = nullptr;         ///< Its scrolling rows; null on the keyboard.
 BookView s_view{};                  ///< The book as lists, rebuilt for each page.
 NetworkEntry s_network{};           ///< Draft of the network being edited.
 LocationEntry s_location{};         ///< Draft of the location being edited.
@@ -79,6 +90,11 @@ bool s_show_password = false;       ///< The eye on the password page.
 ScanList s_scan{};                  ///< Result of the latest scan.
 bool s_scanning = false;            ///< A scan is running.
 lv_timer_t* s_timer = nullptr;      ///< Polls the scan while the scan page is up.
+bool s_setting_off = true;          ///< The time page is for going off, not coming on.
+lv_obj_t* s_time_values[3] = {};    ///< The time page's texts, in TimePart order.
+lv_obj_t* s_clock = nullptr;        ///< The current time, at the foot of the time pages.
+int32_t s_display_scroll = 0;       ///< Where the Display page was left for a time page.
+lv_obj_t* s_update_texts[4] = {};   ///< Address, code, progress and version on the Update page.
 
 void show_page(Page page);
 void on_back(lv_event_t* event);
@@ -143,7 +159,9 @@ lv_obj_t* add_small_button(lv_obj_t* parent, const char* text, lv_event_cb_t on_
     lv_obj_set_style_pad_hor(button, 0, 0);
     lv_obj_set_size(button, m.button_width, m.row_height - m.pad);
     lv_obj_set_flex_align(button, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_add_event_cb(button, on_tap, LV_EVENT_CLICKED, reinterpret_cast<void*>(data));
+    if (on_tap != nullptr) {  // else the caller attaches its own
+        lv_obj_add_event_cb(button, on_tap, LV_EVENT_CLICKED, reinterpret_cast<void*>(data));
+    }
     add_text(button, text, theme::kAccent);
     return button;
 }
@@ -581,6 +599,15 @@ void on_back(lv_event_t* /*event*/) {
         case Page::kDisplay:
             show_page(Page::kMenu);
             break;
+        case Page::kTime:
+            show_page(Page::kDisplay);
+            break;
+        case Page::kUpdate:
+            if (s_context.updater->status().state != UpdateState::kReceiving) {  // don't cut an upload off
+                s_context.updater->stop();
+                show_page(Page::kMenu);
+            }
+            break;
         case Page::kScan:  // to the form when renaming, to the list when adding
             show_page(s_new ? Page::kWifi : Page::kNetworkForm);
             break;
@@ -601,7 +628,11 @@ void on_back(lv_event_t* /*event*/) {
 
 /** A menu row: opens its page. */
 void on_menu_row(lv_event_t* event) {
-    show_page(static_cast<Page>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event))));
+    const Page page = static_cast<Page>(reinterpret_cast<intptr_t>(lv_event_get_user_data(event)));
+    if (page == Page::kUpdate) {
+        s_context.updater->start();  // serving only while the page is open
+    }
+    show_page(page);
 }
 
 /**
@@ -698,6 +729,9 @@ void build_menu(lv_obj_t* list) {
     add_row(list, strings::kLocation, prefs.location[0] != '\0' ? prefs.location : strings::kMatchWifi, on_menu_row,
             static_cast<intptr_t>(Page::kLocation));
     add_row(list, strings::kDisplay, LV_SYMBOL_RIGHT, on_menu_row, static_cast<intptr_t>(Page::kDisplay));
+    if (s_context.updater != nullptr) {
+        add_row(list, strings::kUpdate, LV_SYMBOL_RIGHT, on_menu_row, static_cast<intptr_t>(Page::kUpdate));
+    }
     if (s_context.defaults != nullptr) {
         add_row(list, s_confirm_restore ? strings::kRestoreAgain : strings::kRestore, LV_SYMBOL_REFRESH,
                 on_restore, 0);
@@ -745,6 +779,183 @@ void build_location(lv_obj_t* list) {
     add_row(list, strings::kAddLocation, nullptr, on_add_location, 0);
 }
 
+/**
+ * @brief Writes a time as a viewer reads it.
+ *
+ * @param minute  Minutes after midnight, or quiet::kNever.
+ * @param out     Where to write.
+ * @param size    Room there.
+ */
+void format_time(uint16_t minute, char* out, size_t size) {
+    if (minute >= quiet::kNever) {
+        snprintf(out, size, "%s", strings::kNever);
+        return;
+    }
+    const int hour = minute / 60;
+    const int of_twelve = hour % 12 == 0 ? 12 : hour % 12;
+    snprintf(out, size, strings::kTimeFmt, of_twelve, minute % 60, hour < 12 ? strings::kAm : strings::kPm);
+}
+
+/** @return The time the time page is setting. */
+uint16_t& edited_time() {
+    return s_setting_off ? s_context.prefs->screen_off_minute : s_context.prefs->screen_on_minute;
+}
+
+/** Writes the edited time into the time page's three texts, without rebuilding the page. */
+void show_time() {
+    const uint16_t minute = edited_time();
+    if (minute >= quiet::kNever) {
+        for (lv_obj_t* value : s_time_values) {
+            lv_label_set_text(value, "-");
+        }
+        return;
+    }
+    const int hour = minute / 60;
+    lv_label_set_text_fmt(s_time_values[0], "%d", hour % 12 == 0 ? 12 : hour % 12);
+    lv_label_set_text_fmt(s_time_values[1], "%02d", minute % 60);
+    lv_label_set_text(s_time_values[2], hour < 12 ? strings::kAm : strings::kPm);
+}
+
+/**
+ * A minus or plus on the time page. The data is the part times 2, plus 1 for plus. Each part
+ * wraps on its own, and the page is not rebuilt, so a held button keeps repeating.
+ */
+void on_time_step(lv_event_t* event) {
+    const intptr_t data = reinterpret_cast<intptr_t>(lv_event_get_user_data(event));
+    const int direction = (data % 2 == 1) ? 1 : -1;
+    uint16_t& time = edited_time();
+    if (time >= quiet::kNever) {
+        time = quiet::kDefaultOffMinute;  // the first press only gives Never a time to work from
+    } else {
+        int hour = time / 60;
+        int minute = time % 60;
+        switch (static_cast<TimePart>(data / 2)) {
+            case TimePart::kHour:  // round the clock face; AM or PM stays
+                hour = hour / 12 * 12 + (hour % 12 + 12 + direction) % 12;
+                break;
+            case TimePart::kMinute:
+                minute = (minute + 60 + direction) % 60;
+                break;
+            case TimePart::kAmPm:
+                hour = (hour + 12) % 24;
+                break;
+        }
+        time = static_cast<uint16_t>(hour * 60 + minute);
+    }
+    show_time();
+}
+
+/** The Never row. */
+void on_never(lv_event_t* /*event*/) {
+    edited_time() = quiet::kNever;
+    show_page(Page::kTime);
+}
+
+/** A screen time on the Display page. The data is 1 for the off time. */
+void on_time_row(lv_event_t* event) {
+    s_setting_off = lv_event_get_user_data(event) != nullptr;
+    show_page(Page::kTime);
+}
+
+/**
+ * @brief Adds one part of the time: title, minus, value, plus.
+ *
+ * @param list   The page's list.
+ * @param title  Hour, Minute or AM / PM.
+ * @param part   Which it changes.
+ */
+void add_time_row(lv_obj_t* list, const char* title, TimePart part) {
+    lv_obj_t* row = lv_obj_create(list);
+    style_tile(row);
+    lv_obj_set_size(row, lv_pct(100), metrics().row_height);
+    lv_obj_set_flex_grow(add_text(row, title, theme::kText), 1);
+    const intptr_t base = static_cast<intptr_t>(part) * 2;
+    for (int plus = 0; plus < 2; ++plus) {
+        lv_obj_t* button = add_small_button(row, plus ? strings::kPlus : strings::kMinus, nullptr, 0);
+        void* data = reinterpret_cast<void*>(base + plus);
+        // A tap, or held down to run through the values.
+        lv_obj_add_event_cb(button, on_time_step, LV_EVENT_SHORT_CLICKED, data);
+        lv_obj_add_event_cb(button, on_time_step, LV_EVENT_LONG_PRESSED_REPEAT, data);
+        if (plus == 0) {
+            lv_obj_t* value = add_text(row, "", theme::kAccent);
+            lv_obj_set_width(value, metrics().value_width);
+            lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_CENTER, 0);
+            s_time_values[static_cast<int>(part)] = value;
+        }
+    }
+}
+
+/** Fills the time page. Only the off time can be Never. */
+void build_time(lv_obj_t* list) {
+    add_time_row(list, strings::kHour, TimePart::kHour);
+    add_time_row(list, strings::kMinute, TimePart::kMinute);
+    add_time_row(list, strings::kAmPm, TimePart::kAmPm);
+    if (s_setting_off) {
+        add_row(list, strings::kNever, edited_time() >= quiet::kNever ? LV_SYMBOL_OK : nullptr, on_never, 0);
+    }
+    show_time();
+}
+
+/** Writes the time now at the foot of a time page; also its timer's callback. */
+void show_clock(lv_timer_t* /*timer*/) {
+    char text[kValueSize];
+    uint32_t utc = 0;
+    if (hal_get_utc_time(&utc)) {
+        const LocalTime now = eastern_time(utc);
+        format_time(static_cast<uint16_t>(now.hour * 60 + now.minute), text, sizeof(text));
+    } else {
+        snprintf(text, sizeof(text), "%s", strings::kTimeUnknown);
+    }
+    lv_label_set_text_fmt(s_clock, strings::kTimeNowFmt, text);
+}
+
+/** Writes the updater's state into the Update page; also its timer's callback. */
+void show_update(lv_timer_t* /*timer*/) {
+    const UpdateStatus status = s_context.updater->status();
+    const bool reachable = status.state != UpdateState::kNoNetwork;
+    if (reachable) {
+        lv_label_set_text_fmt(s_update_texts[0], strings::kUpdateAddressFmt, status.address);
+    } else {
+        lv_label_set_text(s_update_texts[0], strings::kUpdateNoNetwork);
+    }
+    lv_label_set_text(s_update_texts[1], status.code);
+    switch (status.state) {
+        case UpdateState::kNoNetwork:
+            lv_label_set_text(s_update_texts[2], "");
+            break;
+        case UpdateState::kReady:
+            lv_label_set_text(s_update_texts[2], strings::kUpdateReady);
+            break;
+        case UpdateState::kReceiving:
+            lv_label_set_text_fmt(s_update_texts[2], strings::kUpdateReceivingFmt,
+                                  static_cast<unsigned>(status.received_kb));
+            break;
+        case UpdateState::kRestarting:
+            lv_label_set_text(s_update_texts[2], strings::kUpdateRestarting);
+            break;
+        case UpdateState::kFailed:
+            lv_label_set_text(s_update_texts[2], strings::kUpdateFailed);
+            break;
+        case UpdateState::kLocked:
+            lv_label_set_text(s_update_texts[2], strings::kUpdateLocked);
+            break;
+    }
+    lv_label_set_text_fmt(s_update_texts[3], strings::kUpdateVersionFmt, status.version);
+}
+
+/** Fills the Update page: instructions, address, code, progress and version, as plain text. */
+void build_update(lv_obj_t* list) {
+    lv_obj_set_flex_align(list, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    add_text(list, strings::kUpdateOpen, theme::kMuted);
+    s_update_texts[0] = add_text(list, "", theme::kAccent);
+    add_text(list, strings::kUpdateCode, theme::kMuted);
+    s_update_texts[1] = add_text(list, "", theme::kText);
+    s_update_texts[2] = add_text(list, "", theme::kText);
+    s_update_texts[3] = add_text(list, "", theme::kMuted);
+    show_update(nullptr);
+    s_timer = lv_timer_create(show_update, kUpdatePollMs, nullptr);  // show_page() deletes it
+}
+
 /** Fills the Display page. */
 void build_display(lv_obj_t* list) {
     const UserPrefs& prefs = *s_context.prefs;
@@ -761,6 +972,10 @@ void build_display(lv_obj_t* list) {
     snprintf(text, sizeof(text), strings::kPercentFmt, static_cast<unsigned>(prefs.brightness_pct));
     add_stepper(list, strings::kBrightness, text, Field::kBrightness);
     add_stepper(list, strings::kUnits, prefs.miles ? strings::kMiles : strings::kKm, Field::kUnits);
+    format_time(prefs.screen_off_minute, text, sizeof(text));
+    add_row(list, strings::kScreenOffAt, text, on_time_row, 1);
+    format_time(prefs.screen_on_minute, text, sizeof(text));
+    add_row(list, strings::kScreenOnAt, text, on_time_row, 0);
 }
 
 /**
@@ -775,6 +990,14 @@ void show_page(Page page) {
         s_timer = nullptr;
     }
     book_view(*s_context.book, &s_view);
+    // A button that rebuilds its own page must not send the viewer back to the top.
+    const bool same_page = page == s_page && s_list != nullptr && lv_obj_is_valid(s_list);
+    const int32_t scroll_y = same_page ? lv_obj_get_scroll_y(s_list) : 0;
+    const bool back_from_time = page == Page::kDisplay && s_page == Page::kTime;
+    if (page == Page::kTime && s_page == Page::kDisplay && s_list != nullptr) {
+        s_display_scroll = lv_obj_get_scroll_y(s_list);
+    }
+    s_list = nullptr;
     s_page = page;
     if (page != Page::kMenu) {
         s_confirm_restore = false;  // the first tap only counts while the menu stays up
@@ -815,6 +1038,12 @@ void show_page(Page page) {
         case Page::kPickUsual:
             title = strings::kUsualLocation;
             break;
+        case Page::kUpdate:
+            title = strings::kUpdate;
+            break;
+        case Page::kTime:
+            title = s_setting_off ? strings::kScreenOffAt : strings::kScreenOnAt;
+            break;
         case Page::kKeyboard:
             title = input_title();
             break;
@@ -828,6 +1057,7 @@ void show_page(Page page) {
         build_keyboard(screen, header);
     } else {
         lv_obj_t* list = lv_obj_create(screen);  // scrolls if the rows don't fit
+        s_list = list;
         lv_obj_set_width(list, lv_pct(100));
         lv_obj_set_flex_grow(list, 1);
         lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
@@ -863,9 +1093,28 @@ void show_page(Page page) {
             case Page::kPickUsual:
                 build_usual(list);
                 break;
+            case Page::kTime:
+                build_time(list);
+                break;
+            case Page::kUpdate:
+                build_update(list);
+                break;
             case Page::kKeyboard:
                 break;
         }
+    }
+
+    if (page == Page::kTime) {  // below the rows: the clock the screen times go by
+        s_clock = add_text(screen, "", theme::kMuted);
+        lv_obj_set_width(s_clock, lv_pct(100));
+        lv_obj_set_style_text_align(s_clock, LV_TEXT_ALIGN_CENTER, 0);
+        show_clock(nullptr);
+        s_timer = lv_timer_create(show_clock, kClockPollMs, nullptr);  // show_page() deletes it
+    }
+
+    if ((same_page || back_from_time) && s_list != nullptr) {
+        lv_obj_update_layout(screen);  // the rows need their places before they can be scrolled
+        lv_obj_scroll_to_y(s_list, back_from_time ? s_display_scroll : scroll_y, LV_ANIM_OFF);
     }
 
     lv_screen_load(screen);
@@ -889,10 +1138,14 @@ void settings_screen_open(const SettingsContext& context) {
 }
 
 /** See settings_screen.h. */
+bool settings_screen_is_updating() { return s_screen != nullptr && s_page == Page::kUpdate; }
+
+/** See settings_screen.h. */
 bool settings_screen_is_open() { return s_screen != nullptr; }
 
 /** See settings_screen.h. */
 void settings_screen_reset() {
     s_screen = nullptr;
     s_timer = nullptr;
+    s_list = nullptr;
 }

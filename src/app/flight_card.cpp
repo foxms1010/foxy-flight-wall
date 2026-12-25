@@ -48,6 +48,8 @@ constexpr int32_t kLargeScreenMinWidth = 600;
 /** Longest line the card ever formats, plus margin. */
 constexpr size_t kLineSize = 48;
 
+constexpr double kMpsPerMph = 0.44704;  ///< Santa's speed is made up in mph.
+
 /**
  * @brief Picks the sizes for the current display.
  *
@@ -169,6 +171,20 @@ void build_header(FlightCardHandles& card) {
     set_color(card.distance_unit, theme::kAccent);
 }
 
+/**
+ * @brief Shows or hides an object. A hidden one takes no space in its row or column.
+ *
+ * @param obj      Object to change.
+ * @param visible  True to show it.
+ */
+void set_visible(lv_obj_t* obj, bool visible) {
+    if (visible) {
+        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
 /** Builds the route tile: origin, plane, destination; or the "Unknown route" line. */
 void build_route(FlightCardHandles& card) {
     const Metrics& m = metrics();
@@ -183,6 +199,9 @@ void build_route(FlightCardHandles& card) {
     lv_point_precise_t outline[icons::kPlanePoints];
     icons::plane_outline(plane_size, outline);
     icons::icon_set_points(card.plane, outline, icons::kPlanePoints);
+    card.reindeer = icons::reindeer_create(card.route_tile, plane_size, m.line_width, theme::kAccent,
+                                           theme::kLightRed);
+    lv_obj_add_flag(card.reindeer, LV_OBJ_FLAG_HIDDEN);
     card.destination = add_label(card.route_tile, m.title_font);
 
     card.route_unknown = add_label(card.route_tile, m.body_font);
@@ -220,6 +239,9 @@ void build_details(FlightCardHandles& card) {
     set_color(card.position, theme::kMuted);
 }
 
+/** @return Width of the gear and moon buttons. */
+int32_t button_width(const Metrics& m) { return m.bottom_height * 5 / 4; }
+
 /** Builds the bottom row: gear lower left, pin and location in the middle, hint lower right. */
 void build_bottom(FlightCardHandles& card) {
     const Metrics& m = metrics();
@@ -231,7 +253,7 @@ void build_bottom(FlightCardHandles& card) {
     lv_obj_remove_style_all(card.gear);
     make_tile(card.gear);
     lv_obj_set_style_pad_all(card.gear, 0, 0);
-    lv_obj_set_size(card.gear, m.bottom_height * 3 / 2, m.bottom_height);
+    lv_obj_set_size(card.gear, button_width(m), m.bottom_height);
     lv_obj_remove_flag(card.gear, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_ext_click_area(card.gear, m.pad * 2);  // easier to hit with a finger or stylus
     lv_obj_align(card.gear, LV_ALIGN_LEFT_MID, 0, 0);
@@ -239,6 +261,27 @@ void build_bottom(FlightCardHandles& card) {
     lv_label_set_text(symbol, LV_SYMBOL_SETTINGS);
     set_color(symbol, theme::kAccent);
     lv_obj_center(symbol);
+
+    // The moon: a disc with a second, tile-coloured disc bitten out of it.
+    card.moon = lv_obj_create(row);
+    lv_obj_remove_style_all(card.moon);
+    make_tile(card.moon);
+    lv_obj_set_style_pad_all(card.moon, 0, 0);
+    lv_obj_set_size(card.moon, button_width(m), m.bottom_height);
+    lv_obj_remove_flag(card.moon, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(card.moon, LV_OBJ_FLAG_USER_1);  // lets tests find it
+    lv_obj_align(card.moon, LV_ALIGN_LEFT_MID, button_width(m) + m.gap, 0);
+    const int32_t disc = m.bottom_height * 3 / 5;
+    for (int bite = 0; bite < 2; ++bite) {
+        lv_obj_t* circle = lv_obj_create(card.moon);
+        lv_obj_remove_style_all(circle);
+        lv_obj_set_size(circle, disc, disc);
+        lv_obj_set_style_radius(circle, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(circle, lv_color_hex(bite ? theme::kTile : theme::kAccent), 0);
+        lv_obj_set_style_bg_opa(circle, LV_OPA_COVER, 0);
+        lv_obj_remove_flag(circle, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_align(circle, LV_ALIGN_CENTER, bite * disc / 3, -bite * disc / 4);
+    }
 
     lv_obj_t* place = add_box(row, LV_SIZE_CONTENT, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(place, m.gap, 0);
@@ -252,20 +295,6 @@ void build_bottom(FlightCardHandles& card) {
     card.hint = add_label(row, m.small_font);
     set_color(card.hint, theme::kMuted);
     lv_obj_align(card.hint, LV_ALIGN_RIGHT_MID, 0, 0);
-}
-
-/**
- * @brief Shows or hides an object. A hidden one takes no space in its row or column.
- *
- * @param obj      Object to change.
- * @param visible  True to show it.
- */
-void set_visible(lv_obj_t* obj, bool visible) {
-    if (visible) {
-        lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
-    }
 }
 
 /**
@@ -465,7 +494,7 @@ void flight_card_set_location(const FlightCardHandles& card, const char* name) {
     // or the hint), minus the pin and some air.
     lv_point_t hint_size;
     lv_text_get_size(&hint_size, strings::kTapForNext, m.small_font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    const int32_t side = LV_MAX(hint_size.x, m.bottom_height * 3 / 2);
+    const int32_t side = LV_MAX(hint_size.x, 2 * button_width(m) + m.gap);  // gear and moon
     const int32_t pin = lv_font_get_line_height(m.small_font);
     const int32_t room = lv_display_get_horizontal_resolution(nullptr) - 2 * (m.pad + side + m.gap * 2) - pin - m.gap;
 
@@ -498,6 +527,7 @@ void flight_card_show(const FlightCardHandles& card, const Flight& flight, doubl
     show_airline(card.airline, flight);
     show_badge(card, distance_km, bearing_deg);
     show_route(card, flight);
+    set_visible(card.reindeer, false);  // Santa's card may have been up
 
     set_number(card.altitude, flight.baro_altitude_m * units::kFeetPerMetre, strings::kAltitudeFmt,
                strings::kAltitudeUnknown);
@@ -512,6 +542,33 @@ void flight_card_show(const FlightCardHandles& card, const Flight& flight, doubl
              static_cast<unsigned>(count));
     lv_label_set_text(card.position, text);
     show_hint(card);
+}
+
+/** Fills the card with the sleigh. See flight_card.h. */
+void flight_card_show_santa(const FlightCardHandles& card, const SantaStatus& status, const char* home,
+                            size_t index, size_t count) {
+    const bool back = status.leg == SantaLeg::kOutbound;
+    Flight sleigh{};
+    snprintf(sleigh.callsign, sizeof(sleigh.callsign), "%s", strings::kSantaCallsign);
+    snprintf(sleigh.route.airline, sizeof(sleigh.route.airline), "%s", strings::kSantaAirline);
+    sleigh.route.checked = true;
+    sleigh.route.known = true;  // no airport positions, so nothing checks the route
+    sleigh.baro_altitude_m = static_cast<float>(status.altitude_ft / units::kFeetPerMetre);
+    sleigh.velocity_mps = static_cast<float>(status.speed_mph * kMpsPerMph);
+    sleigh.heading_deg = back ? 0.0f : 180.0f;  // north, or south from the Pole
+
+    // The sleigh is always somewhere due north of home.
+    flight_card_show(card, sleigh, status.from_home_km, 0.0, index, count);
+
+    // Codes of its own: "HOME" is longer than an airport code.
+    lv_label_set_text(card.origin, back ? home : strings::kNorthPoleCode);
+    lv_label_set_text(card.destination, back ? strings::kNorthPoleCode : home);
+    lv_label_set_text(card.aircraft, strings::kSantaAircraft);
+    set_visible(card.plane, false);
+    set_visible(card.reindeer, true);
+    set_visible(card.origin, true);  // the route is made up, so show it whatever the checks said
+    set_visible(card.destination, true);
+    set_visible(card.route_unknown, false);
 }
 
 /**

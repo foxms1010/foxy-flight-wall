@@ -31,6 +31,7 @@ uint32_t s_tick_ms = 0;          ///< What hal_get_tick_ms() returns.
 uint64_t s_total_slept_ms = 0;   ///< Sum of every hal_sleep_ms() argument.
 bool s_init_fails = false;       ///< When true, init fails without creating anything.
 int s_brightness_pct = -1;      ///< Last hal_set_brightness(), or -1.
+uint32_t s_utc = 0;             ///< From fake_hal_set_utc(); 0 is unknown.
 int s_init_calls = 0;            ///< hal_init_display_and_input() calls since the last reset.
 lv_point_t s_pointer{0, 0};      ///< Position the pointer reports.
 bool s_pointer_pressed = false;  ///< Pressed state the pointer reports.
@@ -134,6 +135,7 @@ void fake_hal_reset() {
     s_init_fails = false;
     s_init_calls = 0;
     s_brightness_pct = -1;
+    s_utc = 0;
     s_pointer = {0, 0};
     s_pointer_pressed = false;
 }
@@ -161,5 +163,14 @@ void fake_hal_set_pointer(int32_t x, int32_t y, bool pressed) {
 
 /** Records the brightness for fake_hal_brightness_pct(). */
 void hal_set_brightness(uint8_t percent) { s_brightness_pct = percent; }
+
+/** See hal.h: unknown until a test sets it. */
+bool hal_get_utc_time(uint32_t* utc) {
+    *utc = s_utc;
+    return s_utc != 0;
+}
+
+/** See hal_fake.h. */
+void fake_hal_set_utc(uint32_t utc) { s_utc = utc; }
 
 int fake_hal_brightness_pct() { return s_brightness_pct; }

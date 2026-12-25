@@ -4,66 +4,29 @@ Written 2026-12-14, updated 2026-12-24. Read [CLAUDE.md](../CLAUDE.md) first for
 
 ## Where things stand
 
-The 2.8" CYD (320x240) runs:
+The 5" board (FNK0115N, `s3_5in_tn`) is flashed and working, and is being given away as a
+present. The 2.8" CYD also builds. On top of live flights and the settings screens:
 
-- Live OpenSky flights on the "Night sky" card, tap to skip.
-- Airline, aircraft type and registered owner from adsbdb; routes from the VRS standing data.
-  "Unknown route" when a route is missing or can't fit the aircraft's position.
-- Settings from the gear: Wi-Fi, Location, Display, "Restore original lists", and on-screen
-  adding, editing and deleting of networks and locations.
-- One-time touch calibration on first start (hold the screen while it starts to redo it).
+- A Christmas greeting at start-up, and Santa's sleigh among the cards on 24 and 25 December.
+- Screen off: the moon button, and off and on times to the minute (Settings > Display).
+- New boards start with a 30-mile radius, in miles.
+- Updates over Wi-Fi on the 5" board: [HANDOFF-ota.md](HANDOFF-ota.md).
 
-All 238 tests pass and `native` and `cyd` build. The simulator also has an 800x480 window
-(`native_800x480`), last built with stage 3. CYD static RAM is about 108 KB of 124,580 bytes;
-flash about 1.5 MB of 3 MB.
+All 291 tests passed on 2026-12-24, and `cyd`, `s3_5in_ips`, `s3_5in_tn` and `native` built.
 
-Stages 1 to 3 of the redesign (card, settings screens, on-screen typing) are committed. The
-owner has checked them on the board: the card, routes, gear, Wi-Fi scan, adding a Wi-Fi network
-with the keyboard, new entries surviving a restart, "Restore original lists", the map pin, and no
-memory errors with the keyboard open.
+## To check or fix
 
-## To do, in order
-
-The owner flashes the board and checks after each step. Test-first, as CLAUDE.md says.
-
-### 1. Shared ESP32 code
-
-Done 2026-12-24 and checked by the owner on the board: shared code is in `src/platform/esp32/`, and each
-board folder holds only `board_display.cpp` and `platform_config.h`. `secrets.h` moved to
-`src/platform/esp32/`.
-
-### 2. First run on the 5" board
-
-Code written 2026-12-24 (`src/platform/s3_5in/`, environments `s3_5in_ips` and `s3_5in_tn`);
-`s3_5in_tn` compiles; **not yet flashed** (`s3_5in_ips` not compiled). See DEV_SETUP section 5. The owner's board is FNK0115N (TN,
-resistive), so build `s3_5in_tn`. Then check: picture steady and colors right, taps land where touched after calibration, no dropped lines while the screen redraws, live data.
-
-### Network status (added 2026-12-24)
-
-The empty card says why it is empty, old flights are marked "Offline" or "Not updating", and
-the Wi-Fi page marks the network in use and any that failed. Tests and builds pass; **not yet
-seen on a board**.
-
-### 3. Turn the display off and on
-
-Asked for by the owner on 2026-12-14: a way to turn the display off while the board stays
-powered, and a way to turn it back on. Not designed. Ask before building:
-
-- **How to turn it off:** a button in settings, a long press on the card, a physical button (the
-  CYD has BOOT and RST buttons; check which the new board has), a schedule, or the room going
-  dark (the CYD has a light sensor on GPIO 34).
-- **How to turn it on:** a tap anywhere is the obvious choice. That tap should only wake the
-  screen, not skip a flight or press a button underneath.
-- **While off:** whether to keep fetching flights (the card is current on waking) or pause (no
-  OpenSky credits or lookups used).
-
-What exists: `hal_set_brightness(0)` should turn the CYD's backlight off (not yet tried). The
-settings' brightness steps stop at 20% on purpose, so "off" needs to be its own action.
+- The bottom third of the 5" screen flickers for the first 2 to 4 minutes after start-up,
+  probably Wi-Fi and TLS work competing for the PSRAM that holds the frame buffer. Lowering the
+  pixel clock from 9 MHz to 8 MHz made it worse, so that was undone. LovyanGFX has no bounce
+  buffer; a fix likely means changing the display driver.
+- The `s3_5in_ips` build has never run on hardware, and the CYD hasn't been flashed with the
+  work of 2026-12-24.
 
 ## Later
 
-- **Follow a single flight.** The owner's second operating mode (see Goals in CLAUDE.md). Not
-  designed: ask how a flight is chosen and what the screen shows before building.
+- **Follow a single flight.** The owner's second operating mode (see Goals in CLAUDE.md).
+  Dropped on 2026-12-24 for now; scheduled times would need FlightAware.
 - **README.md** is out of date: it says nothing works and names FlightAware as the source.
 - **Template backport** of general lessons to the owner's `cyd-reference-architecture` repo,
   put off by the owner. Project-neutral parts only, no flight code.

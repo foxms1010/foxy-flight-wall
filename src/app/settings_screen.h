@@ -16,6 +16,7 @@
 #include <cstdint>  // uint8_t
 
 #include "app/address_book.h"
+#include "app/firmware_updater.h"
 #include "app/flight_source.h"
 #include "app/network_scanner.h"
 #include "app/settings.h"
@@ -30,6 +31,7 @@ struct SettingsContext {
     void (*on_close)();                      ///< Called after the last page has been left.
     const AddressBook* defaults;             ///< Preloaded entries the menu can restore, or nullptr.
     const FlightSource* source;              ///< Says which network is connected, or nullptr.
+    FirmwareUpdater* updater;                ///< Updates over Wi-Fi, or nullptr if this board cannot.
 };
 
 /**
@@ -38,6 +40,9 @@ struct SettingsContext {
  * @param context  What to edit, and who to tell.
  */
 void settings_screen_open(const SettingsContext& context);
+
+/** @return Whether the Update page is open. */
+bool settings_screen_is_updating();
 
 /** @return True while any settings page is showing. */
 bool settings_screen_is_open();

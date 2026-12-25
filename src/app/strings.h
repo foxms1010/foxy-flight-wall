@@ -153,4 +153,58 @@ constexpr const char* kTapForNext = "Tap for next";
 /** Location name of the built-in demo data's viewer (Atlanta airport). */
 constexpr const char* kDemoLocationName = "ATL airport";
 
+// The Christmas greeting shown at start-up. A board can use its own wording (secrets.h), so
+// nobody's name needs to be here.
+constexpr const char* kGreetingTitle = "Merry Christmas!";
+constexpr const char* kGreetingDate = "12/25/2026";
+constexpr const char* kGreetingFrom = "Love,\nfrom all of us";
+
+// Santa's card. All made up.
+constexpr const char* kSantaCallsign = "NPX1225";
+constexpr const char* kSantaAirline = "North Pole Express";
+constexpr const char* kNorthPoleCode = "NPL";
+constexpr const char* kSantaAircraft = "Kringle SleighLiner 900";
+constexpr const char* kSantaHome = "HOME";  ///< Airport-style code, unless a board has its own (secrets.h).
+
+// Update over Wi-Fi: the board's screen.
+constexpr const char* kUpdate = "Update";
+constexpr const char* kUpdateOpen = "On the same Wi-Fi, open this in a browser:";
+constexpr const char* kUpdateAddressFmt = "http://%s";
+constexpr const char* kUpdateCode = "Then enter this code:";
+constexpr const char* kUpdateNoNetwork = "Not on Wi-Fi yet";
+constexpr const char* kUpdateReady = "Waiting for the file";
+constexpr const char* kUpdateReceivingFmt = "Receiving: %u KB";
+constexpr const char* kUpdateRestarting = "Installed. Restarting...";
+constexpr const char* kUpdateFailed = "That didn't work. Try again.";
+constexpr const char* kUpdateLocked = "Too many wrong codes. Go back and reopen.";
+constexpr const char* kUpdateVersionFmt = "Current version: %s";
+
+// The page the browser shows. The code goes in the address so it is known before the file arrives.
+constexpr const char* kUpdatePageHtml =
+    "<!DOCTYPE html><meta charset=utf-8><meta name=viewport content='width=device-width'>"
+    "<title>Flight wall update</title><body style='font-family:sans-serif;margin:2em'>"
+    "<h2>Flight wall update</h2>"
+    "<form method=post enctype=multipart/form-data "
+    "onsubmit=\"this.action='/update?code='+encodeURIComponent(this.code.value);"
+    "this.send.disabled=true;this.send.value='Uploading...'\">"
+    "<p>Code on the screen: <input name=code inputmode=numeric maxlength=4 size=5 required></p>"
+    "<p><input type=file name=firmware accept=.bin required></p>"
+    "<p><input type=submit name=send value=Upload></p></form>";
+constexpr const char* kUpdateOkHtml = "<p>Installed. The board is restarting.</p>";
+constexpr const char* kUpdateRefusedHtml =
+    "<p>Not installed. Check the code and the file, then <a href=/>try again</a>.</p>";
+
+// Nightly screen-off.
+constexpr const char* kTimeNowFmt = "Time now: %s (Eastern)";
+constexpr const char* kTimeUnknown = "Not set yet";  ///< No clock until the network has given one.
+constexpr const char* kScreenOffAt = "Screen off at";
+constexpr const char* kScreenOnAt = "Screen on at";
+constexpr const char* kNever = "Never";
+constexpr const char* kTimeFmt = "%d:%02d %s";  ///< 12-hour clock: hour, minute, AM or PM.
+constexpr const char* kHour = "Hour";
+constexpr const char* kMinute = "Minute";
+constexpr const char* kAmPm = "AM / PM";
+constexpr const char* kAm = "AM";
+constexpr const char* kPm = "PM";
+
 }  // namespace strings

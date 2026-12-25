@@ -7,6 +7,9 @@
  */
 #pragma once
 
+#include "app/firmware_updater.h"
+#include "app/greeting.h"
+
 #include <cstddef>  // size_t
 #include <cstdint>  // uint32_t
 
@@ -66,6 +69,9 @@ constexpr uint32_t kRouteCacheTtlMs = 6u * 60u * 60u * 1000u;
  */
 constexpr size_t kMaxFlights = 64;
 
+
+constexpr uint32_t kQuietAwakeMs = 60000;  ///< In quiet hours, off after this long untouched.
+
 }  // namespace app_cfg
 
 /**
@@ -120,6 +126,31 @@ void app_use_settings(SettingsStore* prefs_store, SettingsStore* book_store, con
  * @param scanner  Scanner, or nullptr to only type names. Must outlive the app.
  */
 void app_use_network_scanner(NetworkScanner* scanner);
+
+/**
+ * @brief Lets settings offer "Update" over Wi-Fi. Call before app_setup().
+ *
+ * @param updater  Updater, or nullptr on a board that cannot. Must outlive the app.
+ */
+void app_use_firmware_updater(FirmwareUpdater* updater);
+
+/**
+ * @brief Chooses whether to open on the Christmas greeting (greeting.h). Call before app_setup().
+ *
+ * It gives way to the flights once they have arrived and it has been readable for a while, or
+ * at a tap.
+ *
+ * @param show  True to show it.
+ * @param text  What it says; its strings must stay alive for as long as the app runs.
+ */
+void app_show_greeting(bool show, const GreetingText& text = kDefaultGreetingText);
+
+/**
+ * @brief What to call the viewer's place on Santa's card. Call before app_setup().
+ *
+ * @param label  Plain ASCII; must stay alive for as long as the app runs.
+ */
+void app_set_home_label(const char* label);
 
 /**
  * @brief Starts LVGL, brings up the display and input through the HAL, and builds the UI.

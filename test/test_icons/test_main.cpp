@@ -102,6 +102,23 @@ void test_pin_hole() {
     TEST_ASSERT_TRUE(pin.hole_radius * 2 <= pin.head_radius);
 }
 
+/** @brief The fill's triangles cover the whole plane: their areas add up to the outline's. */
+void test_plane_triangles_fill_the_outline() {
+    lv_point_precise_t p[icons::kPlanePoints];
+    icons::plane_outline(1000, p);
+    double outline = 0.0;  // twice the area, by the shoelace formula
+    for (size_t i = 0; i + 1 < icons::kPlanePoints; ++i) {
+        outline += static_cast<double>(p[i].x) * p[i + 1].y - static_cast<double>(p[i + 1].x) * p[i].y;
+    }
+    double filled = 0.0;
+    for (const auto& t : icons::kPlaneTriangles) {
+        const double ax = p[t[1]].x - p[t[0]].x, ay = p[t[1]].y - p[t[0]].y;
+        const double bx = p[t[2]].x - p[t[0]].x, by = p[t[2]].y - p[t[0]].y;
+        filled += std::fabs(ax * by - ay * bx);
+    }
+    TEST_ASSERT_TRUE(std::fabs(filled - std::fabs(outline)) <= 0.01 * std::fabs(outline));
+}
+
 /**
  * @brief Test runner entry point.
  *
@@ -109,6 +126,7 @@ void test_pin_hole() {
  */
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_plane_triangles_fill_the_outline);
     RUN_TEST(test_arrow_north_points_up);
     RUN_TEST(test_arrow_east_points_right);
     RUN_TEST(test_arrow_stays_inside);

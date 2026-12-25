@@ -9,6 +9,7 @@
  */
 #include <cstdio>  // snprintf
 
+#include "platform/sim/sim_updater.h"
 #include "app/address_book.h"
 #include "app/app.h"
 #include "app/demo_flights.h"
@@ -72,6 +73,10 @@ int main() {
     static SimScanner scanner;
     app_use_settings(&store, &book_store, &seed);
     app_use_network_scanner(&scanner);
+    static SimUpdater updater;
+    app_use_firmware_updater(&updater);
+
+    app_show_greeting(true);
 
     if (!app_setup()) {
         return 1;  // app.h: false means the HAL failed and nothing was built, so don't loop

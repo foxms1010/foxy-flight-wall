@@ -12,6 +12,8 @@
 
 #include <chrono>
 #include <cstdint>  // uint32_t
+#include <cstdlib>  // getenv, strtoul
+#include <ctime>    // time
 #include <thread>
 
 #include "platform/sim/platform_config.h"
@@ -68,3 +70,13 @@ bool hal_init_display_and_input() {
 
 /** A desktop window has no backlight to dim. */
 void hal_set_brightness(uint8_t /*percent*/) {}
+
+/**
+ * @brief See hal.h. Set FLIGHTWALL_SIM_UTC (seconds since 1970) to try another date.
+ */
+bool hal_get_utc_time(uint32_t* utc) {
+    const char* pretend = std::getenv("FLIGHTWALL_SIM_UTC");
+    *utc = pretend != nullptr ? static_cast<uint32_t>(std::strtoul(pretend, nullptr, 10))
+                              : static_cast<uint32_t>(std::time(nullptr));
+    return true;
+}

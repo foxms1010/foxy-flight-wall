@@ -29,12 +29,13 @@ constexpr uint8_t kRadiusStepsMilesAsKm[] = {8, 16, 24, 32, 40, 48};
 constexpr uint8_t kCardSecondsSteps[] = {3, 5, 8, 10, 15, 30};  ///< Seconds per card choices.
 constexpr uint8_t kBrightnessStepsPct[] = {20, 40, 60, 80, 100};  ///< Never dark enough to be lost.
 
-constexpr uint8_t kDefaultRadiusKm = 10;      ///< Search radius on a new board.
+constexpr uint8_t kDefaultRadiusKm = 48;      ///< Search radius on a new board: 30 miles.
+constexpr bool kDefaultMiles = true;          ///< Distances in miles on a new board.
 constexpr uint8_t kDefaultCardSeconds = 3;    ///< Seconds per card on a new board.
 constexpr uint8_t kDefaultBrightnessPct = 100;  ///< Brightness on a new board.
 
 /** Layout version of the saved block: change it when UserPrefs changes. */
-constexpr uint8_t kPrefsVersion = 1;
+constexpr uint8_t kPrefsVersion = 5;
 
 }  // namespace settings_cfg
 
@@ -67,6 +68,8 @@ struct UserPrefs {
     uint8_t card_seconds;                   ///< How long each card shows.
     uint8_t brightness_pct;                 ///< Screen brightness.
     bool miles;                             ///< Show distances in miles instead of km.
+    uint16_t screen_off_minute;             ///< Nightly screen-off, minutes after midnight, or quiet::kNever.
+    uint16_t screen_on_minute;              ///< When the screen comes back.
 };
 
 /** @return The settings of a new board. */

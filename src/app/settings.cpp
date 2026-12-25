@@ -7,6 +7,8 @@
  */
 #include "app/settings.h"
 
+#include "app/quiet_hours.h"
+
 #include <cstring>  // strcmp, memchr
 
 namespace {
@@ -80,6 +82,9 @@ UserPrefs prefs_defaults() {
     UserPrefs prefs{};
     prefs.version = settings_cfg::kPrefsVersion;
     prefs.radius_km = settings_cfg::kDefaultRadiusKm;
+    prefs.miles = settings_cfg::kDefaultMiles;
+    prefs.screen_off_minute = quiet::kNever;
+    prefs.screen_on_minute = quiet::kDefaultOnMinute;
     prefs.card_seconds = settings_cfg::kDefaultCardSeconds;
     prefs.brightness_pct = settings_cfg::kDefaultBrightnessPct;
     return prefs;
@@ -101,6 +106,12 @@ UserPrefs prefs_load(SettingsStore& store) {
     }
     if (!is_step(settings_cfg::kBrightnessStepsPct, prefs.brightness_pct)) {
         prefs.brightness_pct = fallback.brightness_pct;
+    }
+    if (prefs.screen_off_minute > quiet::kNever) {
+        prefs.screen_off_minute = fallback.screen_off_minute;
+    }
+    if (prefs.screen_on_minute >= quiet::kNever) {
+        prefs.screen_on_minute = fallback.screen_on_minute;
     }
     prefs.network[sizeof(prefs.network) - 1] = '\0';  // saved bytes may not be terminated
     prefs.location[sizeof(prefs.location) - 1] = '\0';

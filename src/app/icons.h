@@ -16,7 +16,7 @@
 #include <lvgl.h>
 
 #include <cstddef>  // size_t
-#include <cstdint>  // int32_t
+#include <cstdint>  // int32_t, uint8_t
 
 namespace icons {
 
@@ -24,6 +24,13 @@ constexpr size_t kArrowPoints = 5;   ///< Points in the arrow: tail, tip, barb, 
 constexpr size_t kArrowTail = 0;     ///< Index of the arrow's tail.
 constexpr size_t kArrowTip = 1;      ///< Index of the arrow's tip.
 constexpr size_t kPlanePoints = 19;  ///< Points in the plane outline (first repeated at the end).
+
+/** The plane outline cut into triangles, as point numbers: body, then wings, then tail. */
+constexpr uint8_t kPlaneTriangles[][3] = {
+    {0, 1, 17}, {1, 16, 17}, {1, 2, 16},   {2, 13, 16},  {2, 5, 13},   {5, 12, 13}, {5, 6, 12},
+    {6, 9, 12}, {2, 3, 4},   {2, 4, 5},    {13, 14, 16}, {14, 15, 16}, {6, 7, 8},   {6, 8, 9},
+    {9, 10, 11}, {9, 11, 12},
+};
 
 /** Most points any icon uses; icon_create() reserves room for this many. */
 constexpr size_t kMaxPoints = kPlanePoints;
@@ -96,5 +103,27 @@ lv_obj_t* icon_create(lv_obj_t* parent, int32_t size, int32_t width, uint32_t co
  * @param count   Number of points; anything above kMaxPoints is ignored.
  */
 void icon_set_points(lv_obj_t* icon, const lv_point_precise_t* points, size_t count);
+
+/**
+ * @brief Gives a plane icon a solid middle, so nothing behind it shows through.
+ *
+ * Fills kPlaneTriangles from whatever points the icon holds, under its outline.
+ *
+ * @param icon   Icon from icon_create() that is given plane_outline() points.
+ * @param color  Fill colour, 0xRRGGBB.
+ */
+void icon_fill_plane(lv_obj_t* icon, uint32_t color);
+
+/**
+ * @brief Creates a leaping reindeer facing right, outlined like the plane, with a red nose.
+ *
+ * @param parent      Object to add it to.
+ * @param height      Height of the plane it stands in for; it is drawn a little bigger.
+ * @param width       Line thickness.
+ * @param color       Outline, 0xRRGGBB.
+ * @param nose_color  Nose, 0xRRGGBB.
+ * @return The reindeer.
+ */
+lv_obj_t* reindeer_create(lv_obj_t* parent, int32_t height, int32_t width, uint32_t color, uint32_t nose_color);
 
 }  // namespace icons

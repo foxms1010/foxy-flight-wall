@@ -60,6 +60,14 @@ void hal_sleep_ms(uint32_t ms);
 bool hal_init_display_and_input();
 
 /**
+ * @brief Reads the calendar clock.
+ *
+ * @param utc  Receives seconds since 1970-01-01 00:00 UTC.
+ * @return False if the time isn't known yet (the ESP32 learns it over Wi-Fi).
+ */
+bool hal_get_utc_time(uint32_t* utc);
+
+/**
  * @brief Sets the screen's brightness. Call after hal_init_display_and_input().
  *
  * @param percent  0 (off) to 100 (full). Platforms without a dimmable screen ignore it.

@@ -19,4 +19,11 @@ constexpr uint32_t kMuted = 0x9FB3D1;       ///< Secondary text, such as the tap
 constexpr uint32_t kLocation = 0xFF9F1C;    ///< Pin and location name: always orange.
 constexpr uint32_t kDoubtful = 0xFF5C5C;    ///< Airport codes the heading disagrees with: red.
 
+// The Christmas greeting.
+constexpr uint32_t kTree = 0x1F8A4C;        ///< Branches: green.
+constexpr uint32_t kTrunk = 0x8A5A2B;       ///< Trunk: brown.
+constexpr uint32_t kLightRed = 0xFF3B3B;    ///< Tree light, and the plane's nose.
+constexpr uint32_t kLightGold = 0xFFD23F;   ///< Tree light, star and title.
+constexpr uint32_t kLightBlue = 0x5AC8FF;   ///< Tree light.
+
 }  // namespace theme

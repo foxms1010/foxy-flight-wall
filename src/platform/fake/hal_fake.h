@@ -58,6 +58,9 @@ uint64_t fake_hal_total_slept_ms();
  */
 int fake_hal_brightness_pct();
 
+/** Sets the calendar clock (seconds since 1970, UTC); 0 means unknown. */
+void fake_hal_set_utc(uint32_t utc);
+
 /**
  * @brief Sets what the fake pointer reports on its next read.
  *

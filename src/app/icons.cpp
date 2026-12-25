@@ -118,6 +118,41 @@ void draw_pin(lv_event_t* e) {
     fill_circle(layer, head_x, head_y, shape.hole_radius, lv_obj_get_style_bg_color(pin, LV_PART_MAIN));
 }
 
+/**
+ * @brief Fills the plane under its outline.
+ *
+ * @param e  Draw event of the plane icon.
+ */
+void draw_plane_fill(lv_event_t* e) {
+    lv_obj_t* icon = static_cast<lv_obj_t*>(lv_event_get_current_target(e));
+    const auto* points = static_cast<const lv_point_precise_t*>(lv_obj_get_user_data(icon));
+    if (points == nullptr) {
+        return;
+    }
+    lv_area_t at;
+    lv_obj_get_coords(icon, &at);
+    lv_draw_triangle_dsc_t dsc;
+    lv_draw_triangle_dsc_init(&dsc);
+    dsc.bg_color = lv_obj_get_style_bg_color(icon, LV_PART_MAIN);  // never painted by the line itself
+    dsc.bg_opa = LV_OPA_COVER;
+    lv_draw_line_dsc_t seam;  // neighbouring triangles leave hairline gaps, so their edges are drawn too
+    lv_draw_line_dsc_init(&seam);
+    seam.color = dsc.bg_color;
+    seam.width = 2;
+    for (const auto& corners : kPlaneTriangles) {
+        for (size_t i = 0; i < 3; ++i) {
+            dsc.p[i].x = points[corners[i]].x + static_cast<lv_value_precise_t>(at.x1);
+            dsc.p[i].y = points[corners[i]].y + static_cast<lv_value_precise_t>(at.y1);
+        }
+        lv_draw_triangle(lv_event_get_layer(e), &dsc);
+        for (size_t i = 0; i < 3; ++i) {
+            seam.p1 = dsc.p[i];
+            seam.p2 = dsc.p[(i + 1) % 3];
+            lv_draw_line(lv_event_get_layer(e), &seam);
+        }
+    }
+}
+
 }  // namespace
 
 /** @brief Computes the pin's parts. See icons.h. */
@@ -181,7 +216,7 @@ lv_obj_t* icon_create(lv_obj_t* parent, int32_t size, int32_t width, uint32_t co
     lv_obj_set_style_line_rounded(line, true, 0);
     lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);  // taps fall through to the card
 
-    void* points = lv_malloc(kMaxPoints * sizeof(lv_point_precise_t));
+    void* points = lv_malloc_zeroed(kMaxPoints * sizeof(lv_point_precise_t));
     lv_obj_set_user_data(line, points);
     lv_obj_add_event_cb(line, free_points, LV_EVENT_DELETE, points);
     return line;
@@ -201,6 +236,74 @@ void icon_set_points(lv_obj_t* icon, const lv_point_precise_t* points, size_t co
     }
     lv_line_set_points(icon, storage, static_cast<uint32_t>(count));
     lv_obj_invalidate(icon);  // same pointer as before, so make sure it is redrawn
+}
+
+/** @brief Adds the fill to the icon's drawing. See icons.h. */
+void icon_fill_plane(lv_obj_t* icon, uint32_t color) {
+    lv_obj_set_style_bg_color(icon, lv_color_hex(color), 0);
+    // PREPROCESS: before the line draws itself, so the outline stays on top.
+    const auto before_the_line = static_cast<lv_event_code_t>(LV_EVENT_DRAW_MAIN | LV_EVENT_PREPROCESS);
+    lv_obj_add_event_cb(icon, draw_plane_fill, before_the_line, nullptr);
+}
+
+/** @brief Draws the reindeer from strokes on a 100 by 72 grid. See icons.h. */
+lv_obj_t* reindeer_create(lv_obj_t* parent, int32_t height, int32_t width, uint32_t color, uint32_t nose_color) {
+    // Each stroke ends with {-1, -1}. The first is the body: one closed outline, leaping.
+    static const int8_t kStrokes[][2] = {
+        {9, 24},  {17, 29}, {30, 31}, {50, 31}, {60, 25}, {66, 16}, {74, 13}, {85, 19}, {94, 23}, {93, 28},
+        {82, 29}, {75, 29}, {71, 36}, {69, 43}, {77, 47}, {89, 46}, {97, 55}, {92, 58}, {85, 52}, {72, 54},
+        {62, 49}, {50, 50}, {38, 48}, {30, 53}, {19, 63}, {8, 69},  {5, 65},  {15, 58}, {21, 49}, {22, 44},
+        {15, 38}, {14, 31}, {9, 24},  {-1, -1},
+        {68, 15}, {63, 8},  {53, 5},  {50, 1},  {-1, -1},  // antlers, each with a tine
+        {63, 8},  {64, 0},  {-1, -1},
+        {73, 13}, {76, 5},  {86, 3},  {90, 0},  {-1, -1},
+        {76, 5},  {73, 0},  {-1, -1},
+        {66, 17}, {58, 15}, {64, 22}, {-1, -1},            // ear
+        {65, 50}, {71, 62}, {82, 67}, {-1, -1},            // far foreleg
+        {35, 49}, {32, 60}, {21, 71}, {-1, -1},            // far hind leg
+        {79, 19}, {80, 19}, {-1, -1},                      // eye
+    };
+    constexpr size_t kCount = sizeof(kStrokes) / sizeof(kStrokes[0]);
+    const int32_t tall = height * 13 / 10;  // the drawing is 72 units high
+    const auto px = [tall](int32_t units) { return units * tall / 72; };
+
+    lv_obj_t* deer = lv_obj_create(parent);
+    lv_obj_remove_style_all(deer);
+    lv_obj_set_size(deer, px(100) + 2 * width, px(72) + 2 * width);
+    lv_obj_remove_flag(deer, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(deer, LV_OBJ_FLAG_SCROLLABLE);
+
+    auto* points = static_cast<lv_point_precise_t*>(lv_malloc(kCount * sizeof(lv_point_precise_t)));
+    if (points == nullptr) {
+        return deer;  // out of memory: an empty space rather than a crash
+    }
+    lv_obj_add_event_cb(deer, free_points, LV_EVENT_DELETE, points);
+    size_t start = 0;
+    for (size_t i = 0; i < kCount; ++i) {
+        if (kStrokes[i][0] < 0) {  // end of a stroke: give it a line of its own
+            lv_obj_t* line = lv_line_create(deer);
+            lv_line_set_points(line, points + start, static_cast<uint32_t>(i - start));
+            lv_obj_set_style_line_width(line, width, 0);
+            lv_obj_set_style_line_color(line, lv_color_hex(color), 0);
+            lv_obj_set_style_line_rounded(line, true, 0);
+            lv_obj_remove_flag(line, LV_OBJ_FLAG_CLICKABLE);
+            start = i + 1;
+            continue;
+        }
+        points[i].x = static_cast<lv_value_precise_t>(px(kStrokes[i][0]) + width);
+        points[i].y = static_cast<lv_value_precise_t>(px(kStrokes[i][1]) + width);
+    }
+
+    const int32_t nose = px(13);
+    lv_obj_t* dot = lv_obj_create(deer);
+    lv_obj_remove_style_all(dot);
+    lv_obj_set_size(dot, nose, nose);
+    lv_obj_set_pos(dot, px(94) + width - nose / 2, px(25) + width - nose / 2);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(dot, lv_color_hex(nose_color), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_remove_flag(dot, LV_OBJ_FLAG_CLICKABLE);
+    return deer;
 }
 
 }  // namespace icons

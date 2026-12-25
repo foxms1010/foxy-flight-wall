@@ -59,4 +59,18 @@ constexpr const char* kOpenSkyClientId = "your-opensky-client-id";
 /** OpenSky OAuth client secret. Treat it like a password. */
 constexpr const char* kOpenSkyClientSecret = "your-opensky-client-secret";
 
+// ---------------------------------------------------------------------------------------------
+// The greeting shown at start-up, here so that names stay private. Plain ASCII; "\n" starts a
+// new line.
+// ---------------------------------------------------------------------------------------------
+
+/** Across the top of the greeting. */
+constexpr const char* kGreetingTitle = "Merry Christmas!";
+
+/** Along the bottom of the greeting. */
+constexpr const char* kGreetingFrom = "Love,\nfrom all of us";
+
+/** The destination code on Santa's card: three or four letters. */
+constexpr const char* kSantaHomeLabel = "HOME";
+
 }  // namespace secrets

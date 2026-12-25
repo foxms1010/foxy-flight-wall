@@ -25,8 +25,10 @@
 #include "app/flight.h"
 #include "app/flight_list.h"
 #include "app/flight_source.h"
+#include "app/greeting.h"
 #include "app/opensky_parser.h"
 #include "app/strings.h"
+#include "platform/fake/fake_updater.h"
 #include "platform/fake/hal_fake.h"
 #include "platform/fake/platform_config.h"
 
@@ -61,6 +63,8 @@ void tearDown() {
     lv_deinit();
     fake_hal_reset();
     app_use_flight_source(nullptr);        // back to the demo source for the next test
+    app_show_greeting(false);
+    app_set_home_label(strings::kSantaHome);
     app_use_settings(nullptr, nullptr, nullptr);  // and no saved entries or storage
     app_set_observer(demo::kObserver);     // and the demo viewer position
     app_set_location_name(strings::kDemoLocationName);
@@ -612,7 +616,7 @@ void test_direction_is_from_viewer_to_aircraft() {
     TEST_ASSERT_TRUE(app_setup());
 
     char expected[16];
-    snprintf(expected, sizeof(expected), strings::kDistanceUnitFmt, strings::kCompassPoints[0]);
+    snprintf(expected, sizeof(expected), strings::kDistanceUnitMilesFmt, strings::kCompassPoints[0]);  // miles by default
     TEST_ASSERT_TRUE(screen_shows(expected));
 }
 
@@ -664,7 +668,7 @@ void test_source_is_configured_at_setup() {
 
     TEST_ASSERT_EQUAL_INT(1, source.configure_count);
     TEST_ASSERT_EQUAL_FLOAT(10.0f, static_cast<float>(source.area.observer.lat_deg));
-    TEST_ASSERT_EQUAL_FLOAT(10.0f, static_cast<float>(source.area.radius_km));
+    TEST_ASSERT_EQUAL_FLOAT(48.0f, static_cast<float>(source.area.radius_km));  // 30 miles
     TEST_ASSERT_EQUAL_INT(-1, source.area.network);
     TEST_ASSERT_TRUE(screen_shows("Home"));
 }
@@ -811,6 +815,198 @@ void test_restore_forgets_saved_lists() {
     TEST_ASSERT_FALSE(book_load(book_store, &saved));
 }
 
+/** @brief Start-up shows the greeting until the minimum time has passed and flights are in. */
+void test_greeting_then_flights() {
+    app_show_greeting(true);
+    TEST_ASSERT_TRUE(app_setup());  // the demo source answers at once
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(has_label_text(lv_screen_active(), strings::kGreetingTitle));
+
+    fake_hal_set_tick_ms(greeting_cfg::kMinShowMs + 1000);
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(showing_flight(0));
+}
+
+/** @brief The platform's own wording reaches the screen. */
+void test_greeting_uses_given_wording() {
+    app_show_greeting(true, GreetingText{"Hello, Sam!", "Love,\nus"});
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(has_label_text(lv_screen_active(), "Hello, Sam!"));
+}
+
+/** @brief With no answer yet, the greeting stays up past the minimum time. */
+void test_greeting_waits_for_an_answer() {
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    app_show_greeting(true);
+    TEST_ASSERT_TRUE(app_setup());
+    fake_hal_set_tick_ms(greeting_cfg::kMinShowMs + 1000);
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(has_label_text(lv_screen_active(), strings::kGreetingTitle));
+
+    source.queue(FetchStatus::kFailed);  // a bad answer still moves on, so the problem shows
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_FALSE(has_label_text(lv_screen_active(), strings::kGreetingTitle));
+}
+
+/** @brief A tap skips the greeting. */
+void test_tap_skips_greeting() {
+    app_show_greeting(true);
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    fake_hal_set_pointer(platform_cfg::kDisplayWidth / 2, platform_cfg::kDisplayHeight / 2, true);
+    run_loops(kLoopsPerPhase);
+    fake_hal_set_pointer(platform_cfg::kDisplayWidth / 2, platform_cfg::kDisplayHeight / 2, false);
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(showing_flight(0));
+}
+
+/** @brief The moon button: the second clickable thing in the card's bottom row. */
+static lv_obj_t* find_moon(lv_obj_t* screen) {
+    lv_obj_t* card = lv_obj_get_child(screen, 0);
+    for (uint32_t i = 0; i < lv_obj_get_child_count(card); ++i) {
+        lv_obj_t* row = lv_obj_get_child(card, static_cast<int32_t>(i));
+        int seen = 0;
+        for (uint32_t j = 0; j < lv_obj_get_child_count(row); ++j) {
+            lv_obj_t* item = lv_obj_get_child(row, static_cast<int32_t>(j));
+            if (lv_obj_has_flag(item, LV_OBJ_FLAG_USER_1) && ++seen == 1) {
+                return item;
+            }
+        }
+    }
+    return nullptr;
+}
+
+/** @brief Taps the middle of @p obj the way a finger would. */
+static void tap_object(lv_obj_t* obj) {
+    lv_area_t area;
+    lv_obj_get_coords(obj, &area);
+    fake_hal_set_pointer((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, true);
+    run_loops(kLoopsPerPhase);
+    fake_hal_set_pointer((area.x1 + area.x2) / 2, (area.y1 + area.y2) / 2, false);
+    run_loops(kLoopsPerPhase);
+}
+
+/** @brief Santa is never the first card, and turns up exactly once further round. */
+void test_santa_on_christmas_eve() {
+    fake_hal_set_utc(1798131600u);
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(showing_flight(0));
+    int santa_seen = 0;
+    for (size_t tap = 0; tap < g_expected_count; ++tap) {  // the rest of the first lap
+        lv_obj_t* card = lv_obj_get_child(lv_screen_active(), 0);
+        lv_obj_send_event(card, LV_EVENT_CLICKED, nullptr);
+        run_loops(kLoopsPerPhase);
+        santa_seen += has_label_text(lv_screen_active(), strings::kSantaCallsign) ? 1 : 0;
+    }
+    TEST_ASSERT_EQUAL_INT(1, santa_seen);
+}
+
+/** @brief The moon turns the screen off; a tap only wakes it. */
+void test_moon_sleeps_and_tap_wakes() {
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    lv_obj_t* card_screen = lv_screen_active();
+    tap_object(find_moon(card_screen));
+    TEST_ASSERT_EQUAL_INT(0, fake_hal_brightness_pct());
+    TEST_ASSERT_TRUE(lv_screen_active() != card_screen);
+    tap_object(lv_screen_active());
+    TEST_ASSERT_TRUE(fake_hal_brightness_pct() > 0);
+    TEST_ASSERT_TRUE(lv_screen_active() == card_screen);
+    TEST_ASSERT_TRUE(showing_flight(0));
+}
+
+/** @brief In quiet hours the screen goes off after a minute untouched, and back on in the morning. */
+void test_quiet_hours_turn_screen_off() {
+    FakeSettingsStore store;
+    UserPrefs prefs = prefs_defaults();
+    prefs.screen_off_minute = 22 * 60;
+    prefs.screen_on_minute = 7 * 60;
+    prefs_save(store, prefs);
+    app_use_settings(&store, nullptr, nullptr);
+    fake_hal_set_utc(1783227600u);  // 2026-07-05 05:00 UTC, 1 am Eastern
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(fake_hal_brightness_pct() > 0);
+    fake_hal_set_tick_ms(app_cfg::kQuietAwakeMs + 1000);
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_EQUAL_INT(0, fake_hal_brightness_pct());
+    fake_hal_set_utc(1783252800u);  // 8 am
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_TRUE(fake_hal_brightness_pct() > 0);
+}
+
+/** @brief An off time chosen on screen, after the greeting, takes effect once back on the card. */
+void test_off_time_set_in_settings_works() {
+    fake_hal_set_utc(1783227600u);  // 1 am Eastern
+    app_show_greeting(true);
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    fake_hal_set_tick_ms(30000);  // past the greeting's minimum
+    run_loops(kLoopsPerPhase);
+    lv_obj_t* card = lv_obj_get_child(lv_screen_active(), 0);
+    lv_obj_send_event(find_clickable_child(card), LV_EVENT_CLICKED, nullptr);
+    run_loops(kLoopsPerPhase);
+    const auto tap_row = [](const char* text) {
+        lv_obj_t* label = find_label(lv_screen_active(), text);
+        TEST_ASSERT_NOT_NULL_MESSAGE(label, text);
+        lv_obj_send_event(lv_obj_get_parent(label), LV_EVENT_CLICKED, nullptr);
+        run_loops(kLoopsPerPhase);
+    };
+    tap_row(strings::kDisplay);
+    tap_row(strings::kScreenOffAt);
+    lv_obj_t* hour = lv_obj_get_parent(find_label(lv_screen_active(), strings::kHour));
+    lv_obj_send_event(lv_obj_get_parent(find_label(hour, strings::kPlus)), LV_EVENT_SHORT_CLICKED, nullptr);  // 10 pm
+    for (int back = 0; back < 3; ++back) {
+        tap_row(LV_SYMBOL_LEFT);  // time page, Display, menu, card
+    }
+    fake_hal_set_utc(1783303200u);  // 10 pm Eastern
+    fake_hal_set_tick_ms(30000 + app_cfg::kQuietAwakeMs + 1000);
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_EQUAL_INT(0, fake_hal_brightness_pct());
+}
+
+/** @brief Quiet hours can be chosen with everything else on screen, as in the simulator. */
+void test_changing_quiet_hours_in_settings() {
+    fake_hal_set_utc(1798131600u);  // Christmas Eve: the most widgets the card screen ever has
+    TEST_ASSERT_TRUE(app_setup());
+    run_loops(kLoopsPerPhase);
+    lv_obj_send_event(find_clickable_child(lv_obj_get_child(lv_screen_active(), 0)), LV_EVENT_CLICKED, nullptr);
+    run_loops(kLoopsPerPhase);
+    lv_obj_t* row = lv_obj_get_parent(find_label(lv_screen_active(), strings::kDisplay));
+    lv_obj_send_event(row, LV_EVENT_CLICKED, nullptr);
+    run_loops(kLoopsPerPhase);
+    row = lv_obj_get_parent(find_label(lv_screen_active(), strings::kScreenOffAt));
+    lv_obj_send_event(row, LV_EVENT_CLICKED, nullptr);
+    run_loops(kLoopsPerPhase);
+    for (int press = 0; press < 8; ++press) {
+        lv_obj_t* title = find_label(lv_screen_active(), strings::kMinute);
+        TEST_ASSERT_NOT_NULL(title);
+        lv_obj_t* plus = lv_obj_get_parent(find_label(lv_obj_get_parent(title), strings::kPlus));
+        lv_obj_send_event(plus, LV_EVENT_SHORT_CLICKED, nullptr);
+        run_loops(kLoopsPerPhase);
+    }
+}
+
+/** @brief No flights are fetched while the Update screen is open, leaving the board to the upload. */
+void test_no_fetching_while_updating() {
+    ScriptedSource source;
+    FakeUpdater updater;
+    app_use_flight_source(&source);
+    app_use_firmware_updater(&updater);
+    TEST_ASSERT_TRUE(app_setup());
+    lv_obj_send_event(find_clickable_child(lv_obj_get_child(lv_screen_active(), 0)), LV_EVENT_CLICKED, nullptr);
+    run_loops(kLoopsPerPhase);
+    lv_obj_send_event(lv_obj_get_parent(find_label(lv_screen_active(), strings::kUpdate)), LV_EVENT_CLICKED, nullptr);
+    const int before = source.request_count;
+    fake_hal_set_tick_ms(app_cfg::kPollIntervalMs * 3);
+    run_loops(kLoopsPerPhase);
+    TEST_ASSERT_EQUAL_INT(before, source.request_count);
+    app_use_firmware_updater(nullptr);
+}
+
 /**
  * @brief Test runner entry point. Each RUN_TEST call is wrapped in setUp() and tearDown().
  *
@@ -850,5 +1046,15 @@ int main() {
     RUN_TEST(test_source_gets_networks);
     RUN_TEST(test_edits_are_saved_and_win);
     RUN_TEST(test_restore_forgets_saved_lists);
+    RUN_TEST(test_greeting_then_flights);
+    RUN_TEST(test_greeting_uses_given_wording);
+    RUN_TEST(test_greeting_waits_for_an_answer);
+    RUN_TEST(test_tap_skips_greeting);
+    RUN_TEST(test_santa_on_christmas_eve);
+    RUN_TEST(test_moon_sleeps_and_tap_wakes);
+    RUN_TEST(test_quiet_hours_turn_screen_off);
+    RUN_TEST(test_changing_quiet_hours_in_settings);
+    RUN_TEST(test_off_time_set_in_settings_works);
+    RUN_TEST(test_no_fetching_while_updating);
     return UNITY_END();
 }

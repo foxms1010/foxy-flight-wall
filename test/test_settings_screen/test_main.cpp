@@ -10,12 +10,14 @@
 
 #include <cstring>  // strcmp, strcpy
 
+#include "app/quiet_hours.h"
 #include "app/settings.h"
 #include "app/address_book.h"
 #include "app/settings_screen.h"
 #include "app/flight_source.h"
 #include "platform/fake/fake_network_scanner.h"
 #include "app/strings.h"
+#include "platform/fake/fake_updater.h"
 #include "platform/fake/hal_fake.h"
 #include "app/hal.h"
 
@@ -69,6 +71,8 @@ void setUp() {
     hal_init_display_and_input();
     g_home = lv_screen_active();
     g_prefs = prefs_defaults();
+    g_prefs.miles = false;  // these tests work from 10 km, whatever a new board starts with
+    g_prefs.radius_km = 10;
     g_book = book_empty();
     add_location("Home", 1, 2);
     add_location("Office", 3, 4);
@@ -219,6 +223,109 @@ void test_brightness_applies_at_once() {
 
     TEST_ASSERT_EQUAL_INT(80, g_brightness);
     TEST_ASSERT_TRUE(shows("80%"));
+}
+
+/** Presses @p sign on the time page's row titled @p title, as a tap or a held repeat. */
+static void press_time(const char* title, const char* sign, lv_event_code_t how = LV_EVENT_SHORT_CLICKED) {
+    lv_obj_t* label = find_label(lv_screen_active(), title);
+    TEST_ASSERT_NOT_NULL_MESSAGE(label, title);
+    lv_obj_send_event(lv_obj_get_parent(find_label(lv_obj_get_parent(label), sign)), how, nullptr);
+    lv_timer_handler();
+}
+
+/** Each screen time has its own hour, minute and AM/PM. */
+void test_screen_times() {
+    click(strings::kDisplay);
+    TEST_ASSERT_TRUE(shows(strings::kNever));
+    click(strings::kScreenOffAt);
+    press_time(strings::kHour, "+");  // from Never, starts at 10 PM
+    TEST_ASSERT_EQUAL_UINT16(22 * 60, g_prefs.screen_off_minute);
+    press_time(strings::kHour, "+");
+    press_time(strings::kMinute, "-");  // wraps within the hour
+    TEST_ASSERT_EQUAL_UINT16(23 * 60 + 59, g_prefs.screen_off_minute);
+    press_time(strings::kMinute, "+", LV_EVENT_LONG_PRESSED_REPEAT);  // holding repeats
+    TEST_ASSERT_EQUAL_UINT16(23 * 60, g_prefs.screen_off_minute);
+    press_time(strings::kAmPm, "+");
+    TEST_ASSERT_EQUAL_UINT16(11 * 60, g_prefs.screen_off_minute);
+    TEST_ASSERT_TRUE(shows(strings::kAm));
+    click(strings::kNever);
+    TEST_ASSERT_EQUAL_UINT16(quiet::kNever, g_prefs.screen_off_minute);
+    TEST_ASSERT_EQUAL_UINT16(7 * 60, g_prefs.screen_on_minute);
+}
+
+/** The time pages say what time the board thinks it is, and keep it current. */
+void test_time_now() {
+    click(strings::kDisplay);
+    click(strings::kScreenOffAt);
+    char text[48];
+    snprintf(text, sizeof(text), strings::kTimeNowFmt, strings::kTimeUnknown);
+    TEST_ASSERT_TRUE(shows(text));
+    fake_hal_set_utc(1798131600u);  // noon Eastern
+    fake_hal_set_tick_ms(2000);
+    lv_timer_handler();
+    snprintf(text, sizeof(text), strings::kTimeNowFmt, "12:00 PM");
+    TEST_ASSERT_TRUE(shows(text));
+    click(LV_SYMBOL_LEFT);
+    TEST_ASSERT_FALSE(shows(text));  // not on the Display page
+}
+
+/** Going to a time page and back leaves the Display page where it was scrolled to. */
+void test_display_keeps_its_scroll() {
+    click(strings::kDisplay);
+    const auto list = [] {
+        return lv_obj_get_parent(lv_obj_get_parent(find_label(lv_screen_active(), strings::kScreenOnAt)));
+    };
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_scroll_by(list(), 0, -lv_obj_get_scroll_bottom(list()), LV_ANIM_OFF);
+    const int32_t before = lv_obj_get_scroll_y(list());
+    TEST_ASSERT_TRUE(before > 0);
+    click(strings::kScreenOnAt);
+    click(LV_SYMBOL_LEFT);
+    lv_obj_update_layout(lv_screen_active());
+    TEST_ASSERT_EQUAL_INT(before, lv_obj_get_scroll_y(list()));
+}
+
+static FakeUpdater g_updater;
+
+/** Opens settings with an updater, as a board that can update over Wi-Fi does. */
+static void open_with_updater() {
+    settings_screen_reset();
+    g_updater = FakeUpdater{};
+    SettingsContext context{&g_book, &g_prefs, &g_changed, &g_scanner, on_brightness, on_close};
+    context.updater = &g_updater;
+    settings_screen_open(context);
+    lv_timer_handler();
+}
+
+/** Without an updater there is no Update row. */
+void test_no_update_row_without_updater() { TEST_ASSERT_FALSE(shows(strings::kUpdate)); }
+
+/** The Update page serves only while it is open, and shows where to go and the code. */
+void test_update_page() {
+    open_with_updater();
+    g_updater.next.state = UpdateState::kReady;
+    strcpy(g_updater.next.address, "192.168.1.9");
+    strcpy(g_updater.next.code, "4321");
+    strcpy(g_updater.next.version, "abc123");
+    TEST_ASSERT_EQUAL_INT(0, g_updater.starts);
+    click(strings::kUpdate);
+    TEST_ASSERT_EQUAL_INT(1, g_updater.starts);
+    TEST_ASSERT_TRUE(shows("http://192.168.1.9"));
+    TEST_ASSERT_TRUE(shows("4321"));
+    click(LV_SYMBOL_LEFT);
+    TEST_ASSERT_EQUAL_INT(1, g_updater.stops);
+    TEST_ASSERT_TRUE(shows(strings::kWifi));
+}
+
+/** While an upload is arriving the page cannot be left, so it isn't cut off. */
+void test_no_leaving_mid_upload() {
+    open_with_updater();
+    g_updater.next.state = UpdateState::kReceiving;
+    g_updater.next.received_kb = 512;
+    click(strings::kUpdate);
+    click(LV_SYMBOL_LEFT);
+    TEST_ASSERT_EQUAL_INT(0, g_updater.stops);
+    TEST_ASSERT_FALSE(shows(strings::kWifi));
 }
 
 /** Switching to miles shows the radius in miles. */
@@ -490,6 +597,12 @@ int main() {
     RUN_TEST(test_display_values);
     RUN_TEST(test_brightness_applies_at_once);
     RUN_TEST(test_units);
+    RUN_TEST(test_screen_times);
+    RUN_TEST(test_time_now);
+    RUN_TEST(test_no_update_row_without_updater);
+    RUN_TEST(test_update_page);
+    RUN_TEST(test_no_leaving_mid_upload);
+    RUN_TEST(test_display_keeps_its_scroll);
     RUN_TEST(test_rows_fit_the_screen);
     RUN_TEST(test_add_network);
     RUN_TEST(test_wifi_page_shows_status);

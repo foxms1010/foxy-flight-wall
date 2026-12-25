@@ -598,11 +598,11 @@ void test_crowded_card_fits_large_screen() {
     assert_crowded_card_fits(platform_cfg::kLargeDisplayWidth, platform_cfg::kLargeDisplayHeight);
 }
 
-/** Recursively asserts that only the gear takes taps away from the card. */
+/** Recursively asserts that only the gear and moon take taps away from the card. */
 static void assert_only_gear_clickable(lv_obj_t* obj) {
     for (uint32_t i = 0; i < lv_obj_get_child_count(obj); ++i) {
         lv_obj_t* child = lv_obj_get_child(obj, i);
-        TEST_ASSERT_EQUAL(child == g_card.gear, lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE));
+        TEST_ASSERT_EQUAL(child == g_card.gear || child == g_card.moon, lv_obj_has_flag(child, LV_OBJ_FLAG_CLICKABLE));
         assert_only_gear_clickable(child);
     }
 }
@@ -670,6 +670,29 @@ void test_warning_replaces_hint() {
     assert_label(g_card.hint, strings::kTapForNext);
 }
 
+/** @brief Santa uses the same card: made-up names and numbers, and a reindeer for the plane. */
+void test_santa_uses_the_flight_card() {
+    const SantaStatus status{SantaLeg::kInbound, 0.5, 3000.0, 3000.0, 36000, 562, 1000};
+    flight_card_show_santa(g_card, status, "SAM", 0, 3);
+    TEST_ASSERT_EQUAL_STRING(strings::kSantaCallsign, lv_label_get_text(g_card.callsign));
+    TEST_ASSERT_EQUAL_STRING(strings::kSantaAirline, lv_label_get_text(g_card.airline));
+    TEST_ASSERT_EQUAL_STRING("NPL", lv_label_get_text(g_card.origin));
+    TEST_ASSERT_EQUAL_STRING("SAM", lv_label_get_text(g_card.destination));
+    TEST_ASSERT_EQUAL_STRING(strings::kSantaAircraft, lv_label_get_text(g_card.aircraft));
+    TEST_ASSERT_FALSE(lv_obj_has_flag(g_card.reindeer, LV_OBJ_FLAG_HIDDEN));
+    TEST_ASSERT_TRUE(lv_obj_has_flag(g_card.plane, LV_OBJ_FLAG_HIDDEN));
+    TEST_ASSERT_FALSE(lv_obj_has_flag(g_card.origin, LV_OBJ_FLAG_HIDDEN));
+    TEST_ASSERT_TRUE(lv_obj_has_flag(g_card.route_unknown, LV_OBJ_FLAG_HIDDEN));
+
+    Flight flight{};
+    flight.route.known = true;
+    strcpy(flight.route.origin_iata, "ATL");
+    strcpy(flight.route.destination_iata, "ORD");
+    flight_card_show(g_card, flight, 1.0, 0.0, 1, 3);  // an ordinary flight gets its plane back
+    TEST_ASSERT_TRUE(lv_obj_has_flag(g_card.reindeer, LV_OBJ_FLAG_HIDDEN));
+    TEST_ASSERT_FALSE(lv_obj_has_flag(g_card.plane, LV_OBJ_FLAG_HIDDEN));
+}
+
 /**
  * @brief Test runner entry point.
  *
@@ -677,6 +700,7 @@ void test_warning_replaces_hint() {
  */
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_santa_uses_the_flight_card);
     RUN_TEST(test_create_builds_all_widgets);
     RUN_TEST(test_night_sky_colors);
     RUN_TEST(test_small_screen_fonts);

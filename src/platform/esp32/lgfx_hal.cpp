@@ -12,8 +12,10 @@
 #include <lvgl.h>
 
 #include <cstdint>  // uint8_t, uint16_t, uint32_t
+#include <ctime>    // time
 
 #include "platform/esp32/board_display.h"
+#include "platform/esp32/esp32_config.h"
 #include "platform/esp32/touch_calibration.h"
 
 namespace {
@@ -131,6 +133,13 @@ bool hal_init_display_and_input() {
  *
  * @param percent  0 to 100.
  */
+/** See hal.h. The clock is set from the internet by the HTTP client; before that it is 1970. */
+bool hal_get_utc_time(uint32_t* utc) {
+    const time_t now = time(nullptr);
+    *utc = static_cast<uint32_t>(now);
+    return now >= static_cast<time_t>(platform_cfg::kMinValidEpochS);
+}
+
 void hal_set_brightness(uint8_t percent) {
     if (s_board.device != nullptr) {
         s_board.device->setBrightness(static_cast<uint8_t>(percent * s_board.full_brightness / 100));

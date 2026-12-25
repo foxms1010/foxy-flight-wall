@@ -101,4 +101,12 @@ constexpr uint32_t kRecalibrateHoldMs = 1500;
 /** Size of the calibration arrows, in pixels. */
 constexpr uint8_t kCalibrationMarkSize = 20;
 
+// Update over Wi-Fi.
+constexpr uint16_t kUpdatePort = 80;              ///< Plain web server, local network only.
+constexpr uint32_t kUpdateTaskStack = 8192;       ///< Bytes for the server task.
+constexpr uint32_t kUpdateServeMs = 2;            ///< Pause between looks for a request.
+constexpr uint32_t kUpdateIdleMs = 200;           ///< Pause while the Update page is closed.
+constexpr uint32_t kRestartDelayMs = 1500;        ///< Before restarting into a new program.
+constexpr uint32_t kHealthyAfterMs = 30000;       ///< A new program running this long is kept.
+
 }  // namespace platform_cfg

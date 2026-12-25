@@ -30,10 +30,10 @@ void test_defaults() {
 
     TEST_ASSERT_EQUAL_STRING("", p.network);
     TEST_ASSERT_EQUAL_STRING("", p.location);
-    TEST_ASSERT_EQUAL_UINT8(10, p.radius_km);
+    TEST_ASSERT_EQUAL_UINT8(48, p.radius_km);  // 30 miles
     TEST_ASSERT_EQUAL_UINT8(3, p.card_seconds);
     TEST_ASSERT_EQUAL_UINT8(100, p.brightness_pct);
-    TEST_ASSERT_FALSE(p.miles);
+    TEST_ASSERT_TRUE(p.miles);
 }
 
 /**
@@ -57,13 +57,13 @@ void test_save_then_load() {
  * @brief Nothing saved, another version, or nonsense values all give usable settings.
  */
 void test_bad_saved_data_gives_safe_values() {
-    TEST_ASSERT_EQUAL_UINT8(10, prefs_load(g_store).radius_km);
+    TEST_ASSERT_EQUAL_UINT8(48, prefs_load(g_store).radius_km);
 
     UserPrefs p = prefs_defaults();
     p.version = 99;
     p.radius_km = 50;
     prefs_save(g_store, p);
-    TEST_ASSERT_EQUAL_UINT8(10, prefs_load(g_store).radius_km);
+    TEST_ASSERT_EQUAL_UINT8(48, prefs_load(g_store).radius_km);
 
     p = prefs_defaults();
     p.radius_km = 0;
@@ -72,7 +72,7 @@ void test_bad_saved_data_gives_safe_values() {
     memset(p.location, 'x', sizeof(p.location));  // not terminated
     prefs_save(g_store, p);
     const UserPrefs back = prefs_load(g_store);
-    TEST_ASSERT_EQUAL_UINT8(10, back.radius_km);
+    TEST_ASSERT_EQUAL_UINT8(48, back.radius_km);
     TEST_ASSERT_EQUAL_UINT8(3, back.card_seconds);
     TEST_ASSERT_EQUAL_UINT8(100, back.brightness_pct);
     TEST_ASSERT_TRUE(strlen(back.location) < sizeof(back.location));

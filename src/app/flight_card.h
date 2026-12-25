@@ -17,6 +17,7 @@
 #include <cstddef>  // size_t
 
 #include "app/flight.h"
+#include "app/santa.h"
 #include "app/strings.h"
 
 /** Unit conversions for display. Flights are stored in SI units (see flight.h). */
@@ -42,6 +43,7 @@ struct FlightCardHandles {
     lv_obj_t* origin;         ///< Departure airport code.
     lv_obj_t* plane;          ///< Plane icon between the two codes.
     lv_obj_t* destination;    ///< Arrival airport code.
+    lv_obj_t* reindeer;       ///< Flies in the plane's place on Santa's card.
     lv_obj_t* route_unknown;  ///< "Unknown route", shown instead of the three above.
     lv_obj_t* stats;          ///< Row of the altitude, speed and heading tiles.
     lv_obj_t* altitude;       ///< Altitude in feet.
@@ -52,6 +54,7 @@ struct FlightCardHandles {
     lv_obj_t* aircraft;       ///< Aircraft type; blank when unknown.
     lv_obj_t* position;       ///< "n / total" card counter.
     lv_obj_t* gear;           ///< Settings button. Its taps do not reach the root.
+    lv_obj_t* moon;           ///< Screen-off button, beside the gear.
     lv_obj_t* pin;            ///< Map pin icon beside the location name.
     lv_obj_t* location;       ///< Name of the place being watched from.
     lv_obj_t* hint;           ///< "Tap for next"; blank when there are no flights.
@@ -104,6 +107,19 @@ void flight_card_set_units(FlightCardHandles& card, bool miles);
  */
 void flight_card_show(const FlightCardHandles& card, const Flight& flight, double distance_km,
                       double bearing_deg, size_t index, size_t count);
+
+/**
+ * @brief Fills the card with Santa's sleigh, laid out like any flight but with a reindeer for
+ *        the plane. No distance filter or route checks apply.
+ *
+ * @param card    Card from flight_card_create().
+ * @param status  Where the sleigh is; leg must not be kNone.
+ * @param home    Short code for home, shown like an airport code.
+ * @param index   0-based position in the rotation.
+ * @param count   Number of cards in the rotation.
+ */
+void flight_card_show_santa(const FlightCardHandles& card, const SantaStatus& status, const char* home,
+                            size_t index, size_t count);
 
 /**
  * @brief Shows a message in place of a flight, leaving only the gear and location below it.

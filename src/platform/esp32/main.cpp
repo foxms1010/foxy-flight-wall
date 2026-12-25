@@ -25,6 +25,9 @@
 #include "app/strings.h"
 #include "platform/esp32/background_flight_source.h"
 #include "platform/esp32/esp32_http_client.h"
+#if FLIGHTWALL_OTA
+#include "platform/esp32/esp32_firmware_updater.h"
+#endif
 #include "platform/esp32/nvs_settings_store.h"
 #include "platform/esp32/esp32_config.h"
 
@@ -134,6 +137,14 @@ void setup() {
     }
     app_use_flight_source(s_source);  // the app asks for its first flights during app_setup()
     app_use_network_scanner(s_source);  // only after s_source exists
+#if FLIGHTWALL_OTA
+    static Esp32FirmwareUpdater updater;
+    app_use_firmware_updater(&updater);  // boards with two program slots only
+#endif
+
+    // Christmas message while Wi-Fi and the first flights come in, worded privately.
+    app_show_greeting(true, GreetingText{secrets::kGreetingTitle, secrets::kGreetingFrom});
+    app_set_home_label(secrets::kSantaHomeLabel);  // Santa's destination, named privately
 
     if (!app_setup()) {
         // app.h: false means the HAL failed and nothing was built, so loop() must not run app_loop().
@@ -146,4 +157,7 @@ void setup() {
  */
 void loop() {
     app_loop();
+#if FLIGHTWALL_OTA
+    Esp32FirmwareUpdater::confirm_when_healthy();
+#endif
 }
