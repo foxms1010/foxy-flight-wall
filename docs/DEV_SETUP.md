@@ -112,6 +112,22 @@ If the serial monitor says no PSRAM was found, check the marking on the module's
 `N16R8` matches the settings in `platformio.ini`; for `N8R2`, change
 `board_build.arduino.memory_type` to `qio_qspi`.
 
+### Updating over Wi-Fi
+
+Once a 5" board has been flashed by cable, later versions can be installed from a browser:
+
+1. Build the file for that board's screen: `pio run -e s3_5in_tn` (or `-e s3_5in_ips`). It is
+   `.pio/build/<environment>/firmware.bin`.
+2. On the board, open **Settings > Update**. It shows an address and a 4-digit code.
+3. On a phone or computer on the same Wi-Fi, open the address, enter the code, choose the file
+   and click **Upload**.
+4. The board restarts. Leave it powered for at least 30 seconds, or it goes back to the previous
+   version.
+
+The text shifts around the screen while the file is being written; that is expected, so don't
+unplug the board. The file contains everything in `secrets.h`, so send it privately and never
+attach it to a release. More detail: [HANDOFF-ota.md](HANDOFF-ota.md).
+
 ## 6. Secrets for live flight data (both boards need this)
 
 The device builds read Wi-Fi, OpenSky and location settings from `src/platform/esp32/secrets.h`.

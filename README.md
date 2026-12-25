@@ -4,9 +4,19 @@ A pocket-sized, touchscreen take on a "flight wall": a small ESP32 display that 
 information about aircraft flying overhead — callsign, airline, route, aircraft type,
 altitude and distance.
 
-> **Status:** runs on the 2.8" board, showing live flights with routes, airline and aircraft
-> type, with on-screen settings. Support for a 5" 800×480 board is written but not yet tried
-> on hardware.
+> **Status:** working on the 5" 800×480 resistive-touch board (FNK0115N) and the 2.8" board.
+> The IPS model of the 5" board builds but has not been tried on hardware.
+
+## What it does
+
+- Shows the aircraft in the air near you, closest first: route, airline, aircraft type,
+  altitude, speed, heading and distance. Tap for the next one.
+- Settings on the touchscreen: Wi-Fi networks (picked from a scan or typed), locations, search
+  radius, units, card time and brightness.
+- Turns the screen off with a button, or between two times you set.
+- On the 5" boards, installs new firmware over Wi-Fi from a web browser.
+- At Christmas: a greeting at start-up, and Santa's sleigh among the flights on 24 and 25
+  December.
 
 ## Acknowledgements
 
@@ -47,7 +57,7 @@ Thanks to AxisNimble for publishing the original project.
 - [adsbdb](https://www.adsbdb.com/) — airline names, aircraft type and registered owner
 
 Your OpenSky client, Wi-Fi and location go in a local `secrets.h` file that is never committed.
-See [docs/DEV_SETUP.md](docs/DEV_SETUP.md).
+See [docs/DEV_SETUP.md](docs/DEV_SETUP.md), which also covers updating a 5" board over Wi-Fi.
 
 ## License
 
