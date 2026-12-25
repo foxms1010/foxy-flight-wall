@@ -89,7 +89,8 @@ void flight_card_set_units(FlightCardHandles& card, bool miles);
  * Converts altitude to feet and speed to knots, rounds to whole numbers, and shows "--" for
  * values the aircraft didn't report. The airline line is blank until the flight's route has been
  * looked up. The route tile says "Unknown route" until a route that fits the aircraft's
- * position is known. A flight with no airline shows "Private: <registered owner>".
+ * position is known, and shows the airport codes in red if the aircraft is flying away from the
+ * destination. A flight with no airline shows "Private: <registered owner>".
  *
  * @param card         Card from flight_card_create().
  * @param flight       Aircraft to show.

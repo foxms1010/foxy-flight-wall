@@ -12,6 +12,8 @@
  */
 #pragma once
 
+#include <cmath>  // NAN
+
 #include "app/flight.h"
 #include "app/geo.h"
 #include "app/route_record.h"
@@ -31,6 +33,17 @@ constexpr double kMaxDetourKm = 500.0;
 /** Airports closer than this, in km, aren't a route an airline flight would take. */
 constexpr double kMinDirectKm = 50.0;
 
+/** Within this distance of either airport, in km, a low plane's heading isn't judged: it may be
+ *  turning every way to depart or arrive. */
+constexpr double kNearAirportKm = 150.0;
+
+/** Largest believable angle, in degrees, between the heading and the way to the destination. */
+constexpr double kMaxHeadingOffDeg = 90.0;
+
+/** Above this altitude, in metres (20,000 ft), a plane is passing over an airport rather than
+ *  departing or arriving, so its heading is judged however close it is. */
+constexpr double kMaxManoeuvringAltitudeM = 6096.0;
+
 }  // namespace route_check_cfg
 
 /**
@@ -42,6 +55,21 @@ constexpr double kMinDirectKm = 50.0;
  *         positions, or an unknown aircraft position, can't be checked and returns true.
  */
 bool route_fits(const FlightRoute& route, GeoPoint position);
+
+/**
+ * @brief Whether an aircraft's heading agrees with where @p route is going.
+ *
+ * Catches wrong routes that pass route_fits(), which long routes often do.
+ *
+ * @param route        Route with airport positions.
+ * @param position     Where the aircraft is.
+ * @param heading_deg  Which way it is flying, or NaN.
+ * @param altitude_m   Its barometric altitude, or NaN (treated as low).
+ * @return False only if the aircraft is flying away from the destination, and is either far
+ *         from both airports or too high to be departing or arriving. Anything that can't be
+ *         checked returns true.
+ */
+bool heading_fits(const FlightRoute& route, GeoPoint position, float heading_deg, float altitude_m = NAN);
 
 /**
  * @brief Fills a flight's origin and destination with the leg of @p record it is flying.

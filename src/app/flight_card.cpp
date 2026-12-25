@@ -345,7 +345,8 @@ void show_airline(lv_obj_t* label, const Flight& flight) {
  * @brief Fills the route tile.
  *
  * The route is shown only when both ends are listed and the aircraft could be flying it: a
- * stored route is often for another day's flight.
+ * stored route is often for another day's flight. A route that fits the position but not the
+ * heading is shown with the airport codes in red.
  *
  * @param card    Card to fill.
  * @param flight  Aircraft being shown.
@@ -356,6 +357,12 @@ void show_route(const FlightCardHandles& card, const Flight& flight) {
     if (shown) {
         lv_label_set_text(card.origin, flight.route.origin_iata);
         lv_label_set_text(card.destination, flight.route.destination_iata);
+        const uint32_t color = heading_fits(flight.route, flight_position(flight), flight.heading_deg,
+                                           flight.baro_altitude_m)
+                                   ? theme::kText
+                                   : theme::kDoubtful;
+        set_color(card.origin, color);
+        set_color(card.destination, color);
     }
     set_visible(card.origin, shown);
     set_visible(card.plane, shown);

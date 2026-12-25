@@ -72,6 +72,25 @@ double angle_between(double a, double b) {
 }  // namespace
 
 /**
+ * @brief Compares the heading with the bearing to the destination. See route_check.h.
+ */
+bool heading_fits(const FlightRoute& route, GeoPoint position, float heading_deg, float altitude_m) {
+    if (!route.has_airports || std::isnan(position.lat_deg) || std::isnan(position.lon_deg) ||
+        std::isnan(heading_deg)) {
+        return true;  // nothing to judge by
+    }
+    const GeoPoint origin{route.origin_lat_deg, route.origin_lon_deg};
+    const GeoPoint destination{route.destination_lat_deg, route.destination_lon_deg};
+    const bool high = altitude_m > route_check_cfg::kMaxManoeuvringAltitudeM;  // false if NaN
+    if (!high && (geo::distance_km(origin, position) <= route_check_cfg::kNearAirportKm ||
+                  geo::distance_km(position, destination) <= route_check_cfg::kNearAirportKm)) {
+        return true;
+    }
+    return angle_between(geo::bearing_deg(position, destination), heading_deg) <=
+           route_check_cfg::kMaxHeadingOffDeg;
+}
+
+/**
  * @brief Chooses the leg being flown. See route_check.h.
  */
 void apply_route(const RouteRecord& record, GeoPoint position, float heading_deg, FlightRoute* route) {

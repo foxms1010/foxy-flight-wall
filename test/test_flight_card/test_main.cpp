@@ -384,6 +384,32 @@ void test_route_is_checked_against_position() {
     assert_route("AAA", "BBB");
 }
 
+/** Asserts the colour of both airport codes. */
+static void assert_route_color(uint32_t color) {
+    for (lv_obj_t* label : {g_card.origin, g_card.destination}) {
+        TEST_ASSERT_TRUE(lv_color_eq(lv_color_hex(color), lv_obj_get_style_text_color(label, LV_PART_MAIN)));
+    }
+}
+
+/**
+ * @brief A route the aircraft is flying away from is still shown, but in red; the next good
+ *        route is back in the normal colour.
+ */
+void test_route_against_the_heading_is_red() {
+    Flight f = routed_flight(33.64f, -84.43f, 41.98f, -87.90f);  // Atlanta to Chicago
+    f.latitude_deg = 37.8;  // halfway, far from both airports
+    f.longitude_deg = -86.2;
+
+    f.heading_deg = 160.0f;  // back toward Atlanta
+    show(f);
+    assert_route("AAA", "BBB");
+    assert_route_color(theme::kDoubtful);
+
+    f.heading_deg = 340.0f;
+    show(f);
+    assert_route_color(theme::kText);
+}
+
 /**
  * @brief A flight with no airline, whose route lookup has been answered.
  *
@@ -652,6 +678,7 @@ int main() {
     RUN_TEST(test_show_airline_and_route);
     RUN_TEST(test_missing_or_half_route_says_unknown);
     RUN_TEST(test_route_is_checked_against_position);
+    RUN_TEST(test_route_against_the_heading_is_red);
     RUN_TEST(test_private_owner_replaces_missing_airline);
     RUN_TEST(test_private_only_once_certain);
     RUN_TEST(test_no_owner_leaves_line_blank);

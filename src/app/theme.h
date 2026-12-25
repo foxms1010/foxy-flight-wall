@@ -17,5 +17,6 @@ constexpr uint32_t kAccent = 0x7CC4FF;      ///< Captions and icons: light blue.
 constexpr uint32_t kText = 0xEAF2FF;        ///< Main text: nearly white.
 constexpr uint32_t kMuted = 0x9FB3D1;       ///< Secondary text, such as the tap hint.
 constexpr uint32_t kLocation = 0xFF9F1C;    ///< Pin and location name: always orange.
+constexpr uint32_t kDoubtful = 0xFF5C5C;    ///< Airport codes the heading disagrees with: red.
 
 }  // namespace theme

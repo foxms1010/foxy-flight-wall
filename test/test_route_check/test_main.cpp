@@ -190,6 +190,44 @@ void test_unverifiable_routes_are_allowed() {
     TEST_ASSERT_TRUE(route_fits(route(kLas, kBur), {NAN, NAN}));
 }
 
+/** Roughly halfway between Atlanta and Chicago, far from both. */
+constexpr GeoPoint kEnRoute{37.8, -86.2};
+
+/** @brief Flying roughly toward the destination passes. */
+void test_heading_toward_destination_fits() {
+    TEST_ASSERT_TRUE(heading_fits(route(kAtl, kOrd), kEnRoute, 340.0f));
+    TEST_ASSERT_TRUE(heading_fits(route(kAtl, kOrd), kEnRoute, 60.0f));  // about 80 degrees off
+}
+
+/** @brief Flying away from the destination, far from both airports, fails. */
+void test_heading_away_from_destination_does_not_fit() {
+    TEST_ASSERT_FALSE(heading_fits(route(kAtl, kOrd), kEnRoute, 160.0f));
+    TEST_ASSERT_FALSE(heading_fits(route(kAtl, kOrd), kEnRoute, 90.0f));  // over 90 degrees off
+}
+
+/** @brief Departures and arrivals turn every way, so nothing is judged near either airport. */
+void test_heading_is_ignored_near_an_airport() {
+    TEST_ASSERT_TRUE(heading_fits(route(kAtl, kOrd), {34.3, -84.6}, 180.0f));  // just out of Atlanta
+    TEST_ASSERT_TRUE(heading_fits(route(kAtl, kOrd), {41.3, -87.7}, 180.0f));  // nearly at Chicago
+}
+
+/** @brief A plane cruising past an airport isn't turning for a runway, so it is still judged. */
+void test_heading_is_judged_near_an_airport_when_high() {
+    const GeoPoint near_atlanta{34.3, -84.6};
+    TEST_ASSERT_FALSE(heading_fits(route(kOrd, kAtl), near_atlanta, 0.0f, 10360.0f));  // 34,000 ft
+    TEST_ASSERT_TRUE(heading_fits(route(kOrd, kAtl), near_atlanta, 0.0f, 3000.0f));
+}
+
+/** @brief Without a heading, a position or airport positions there is nothing to judge. */
+void test_unverifiable_headings_are_allowed() {
+    FlightRoute no_airports = route(kAtl, kOrd);
+    no_airports.has_airports = false;
+
+    TEST_ASSERT_TRUE(heading_fits(route(kAtl, kOrd), kEnRoute, NAN));
+    TEST_ASSERT_TRUE(heading_fits(route(kAtl, kOrd), {NAN, NAN}, 160.0f));
+    TEST_ASSERT_TRUE(heading_fits(no_airports, kEnRoute, 160.0f));
+}
+
 /**
  * @brief Test runner entry point.
  *
@@ -209,5 +247,10 @@ int main() {
     RUN_TEST(test_apply_route_without_heading_stays_empty_when_ambiguous);
     RUN_TEST(test_apply_route_keeps_a_route_that_does_not_fit);
     RUN_TEST(test_apply_route_ignores_an_empty_record);
+    RUN_TEST(test_heading_toward_destination_fits);
+    RUN_TEST(test_heading_away_from_destination_does_not_fit);
+    RUN_TEST(test_heading_is_ignored_near_an_airport);
+    RUN_TEST(test_heading_is_judged_near_an_airport_when_high);
+    RUN_TEST(test_unverifiable_headings_are_allowed);
     return UNITY_END();
 }
