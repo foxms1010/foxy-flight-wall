@@ -6,7 +6,7 @@
  * @brief Template for secrets.h, which holds the values that must never be committed.
  *
  * To set up:
- *   1. Copy this file to secrets.h in the same folder (src/platform/cyd/).
+ *   1. Copy this file to secrets.h in the same folder (src/platform/esp32/).
  *   2. Replace every placeholder below with your own value.
  *
  * secrets.h is listed in .gitignore, so git never sees it. Keep it that way: this repository

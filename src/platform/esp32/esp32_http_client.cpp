@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file cyd_http_client.cpp
- * @brief Wi-Fi connection, clock sync and HTTPS requests for the CYD. See cyd_http_client.h.
+ * @file esp32_http_client.cpp
+ * @brief Wi-Fi connection, clock sync and HTTPS requests for the ESP32. See esp32_http_client.h.
  */
-#include "platform/cyd/cyd_http_client.h"
+#include "platform/esp32/esp32_http_client.h"
 
 #include <Arduino.h>  // Serial, millis(), delay(), String
 #include <HTTPClient.h>
@@ -15,8 +15,8 @@
 #include <cstring>  // strlen
 #include <ctime>    // configTime, time
 
-#include "platform/cyd/platform_config.h"
-#include "platform/cyd/root_certs.h"
+#include "platform/esp32/esp32_config.h"
+#include "platform/esp32/root_certs.h"
 
 namespace {
 
@@ -121,9 +121,9 @@ void report_wifi_scan(const char* ssid) {
 }  // namespace
 
 /**
- * @brief Takes a new list of networks. The next request connects. See cyd_http_client.h.
+ * @brief Takes a new list of networks. The next request connects. See esp32_http_client.h.
  */
-void CydHttpClient::set_networks(const NetworkEntry* networks, size_t count) {
+void Esp32HttpClient::set_networks(const NetworkEntry* networks, size_t count) {
     networks_ = networks;
     network_count_ = count;
     chosen_ = -1;
@@ -135,9 +135,9 @@ void CydHttpClient::set_networks(const NetworkEntry* networks, size_t count) {
 }
 
 /**
- * @brief Lists the networks in range. See cyd_http_client.h.
+ * @brief Lists the networks in range. See esp32_http_client.h.
  */
-void CydHttpClient::scan(ScanList* out) {
+void Esp32HttpClient::scan(ScanList* out) {
     out->count = 0;
     WiFi.mode(WIFI_STA);
     const int found = WiFi.scanNetworks();  // blocks for a few seconds
@@ -155,9 +155,9 @@ void CydHttpClient::scan(ScanList* out) {
 }
 
 /**
- * @brief Switches network. The next request connects. See cyd_http_client.h.
+ * @brief Switches network. The next request connects. See esp32_http_client.h.
  */
-void CydHttpClient::select_network(int index) {
+void Esp32HttpClient::select_network(int index) {
     if (index >= static_cast<int>(network_count_)) {
         index = -1;
     }
@@ -178,7 +178,7 @@ void CydHttpClient::select_network(int index) {
  * @param index  Position in the list.
  * @return True if connected.
  */
-bool CydHttpClient::join(size_t index) {
+bool Esp32HttpClient::join(size_t index) {
     const NetworkEntry& network = networks_[index];
     Serial.printf("Wi-Fi: connecting to saved network %u...\n", static_cast<unsigned>(index + 1));
     WiFi.persistent(false);  // don't write credentials to flash on every attempt
@@ -211,7 +211,7 @@ bool CydHttpClient::join(size_t index) {
  *
  * @return True if connected.
  */
-bool CydHttpClient::connect_wifi() {
+bool Esp32HttpClient::connect_wifi() {
     connected_ = -1;
     if (network_count_ == 0) {
         Serial.println("Wi-Fi: no saved networks");
@@ -250,7 +250,7 @@ bool CydHttpClient::connect_wifi() {
  *
  * @return True if the clock is set.
  */
-bool CydHttpClient::sync_clock() {
+bool Esp32HttpClient::sync_clock() {
     Serial.println("Clock: syncing...");
     configTime(0, 0, platform_cfg::kNtpServer);  // UTC; no daylight-saving offset needed for certificates
 
@@ -271,7 +271,7 @@ bool CydHttpClient::sync_clock() {
  *
  * @return True if everything is ready.
  */
-bool CydHttpClient::ensure_network() {
+bool Esp32HttpClient::ensure_network() {
     if (!certificate_set_) {
         tls_.setCACert(root_certs::kTrustedRootsPem);  // verify servers against these roots only
         certificate_set_ = true;
@@ -291,7 +291,7 @@ bool CydHttpClient::ensure_network() {
  *
  * Used after a failure, and before a retry, so a half-broken connection is never reused.
  */
-void CydHttpClient::drop_connection() {
+void Esp32HttpClient::drop_connection() {
     tls_.stop();
     http_.end();
 }
@@ -307,7 +307,7 @@ void CydHttpClient::drop_connection() {
  *                          false if a response arrived, whatever its status.
  * @return True if a complete response was received.
  */
-bool CydHttpClient::attempt(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response,
+bool Esp32HttpClient::attempt(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response,
                             bool* transport_failed) {
     *transport_failed = true;
     const uint32_t started_ms = millis();  // for the timing line below
@@ -373,7 +373,7 @@ bool CydHttpClient::attempt(const HttpRequest& request, char* body, size_t body_
  * probably dropped it while it sat idle. That is retried once on a fresh connection, so an
  * idle timeout doesn't turn into a failed lookup.
  */
-bool CydHttpClient::send(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response) {
+bool Esp32HttpClient::send(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response) {
     if (!ensure_network()) {
         return false;
     }

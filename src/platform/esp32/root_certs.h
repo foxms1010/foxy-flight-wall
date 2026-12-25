@@ -3,7 +3,7 @@
 
 /**
  * @file root_certs.h
- * @brief The root certificates the CYD trusts for HTTPS.
+ * @brief The root certificates the ESP32 boards trust for HTTPS.
  *
  * The device checks every server against these, which is what keeps a stranger on the Wi-Fi
  * from impersonating one and, for OpenSky, reading the OAuth secret. Verification is never

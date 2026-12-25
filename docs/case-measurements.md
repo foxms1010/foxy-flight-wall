@@ -1,4 +1,4 @@
-# Case measurements and requirements: Freenove 5" board (FNK0115Q)
+# Case measurements and requirements: Freenove 5" board (FNK0115N)
 
 Measured with digital calipers. All values are in mm. Board coordinates run from the
 top-left corner with the screen facing you and the board in landscape (USB-C on the left).

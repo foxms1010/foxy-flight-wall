@@ -1,6 +1,6 @@
 # Handoff: remaining work
 
-Written 2026-12-14. Read [CLAUDE.md](../CLAUDE.md) first for layout, commands and rules.
+Written 2026-12-14, updated 2026-12-24. Read [CLAUDE.md](../CLAUDE.md) first for layout, commands and rules.
 
 ## Where things stand
 
@@ -26,29 +26,33 @@ memory errors with the keyboard open.
 
 The owner flashes the board and checks after each step. Test-first, as CLAUDE.md says.
 
-### 1. Prepare shared ESP32 code for the new board
+### 1. Shared ESP32 code
 
-Not started; the owner said "not yet" on 2026-12-14, so ask first.
+Done 2026-12-24 and checked by the owner on the board: shared code is in `src/platform/esp32/`, and each
+board folder holds only `board_display.cpp` and `platform_config.h`. `secrets.h` moved to
+`src/platform/esp32/`.
 
-These files in `src/platform/cyd/` are not specific to that board and should move to a folder
-both ESP32 builds compile: `cyd_http_client`, `background_flight_source`, `root_certs.h`,
-`nvs_settings_store.h`, and the seeding of the preloaded lists in `main.cpp`. Constants they
-use from `platform_config.h` (timeouts, task settings, NVS names) need a shared home too. What
-stays per board: display, touch, backlight, pins, draw buffer. `secrets.h` should be one file
-for both.
+### 2. First run on the 5" board
 
-### 2. Platform folder for the new board (due 2026-12-15)
+Code written 2026-12-24 (`src/platform/s3_5in/`, environments `s3_5in_ips` and `s3_5in_tn`);
+`s3_5in_tn` compiles; **not yet flashed** (`s3_5in_ips` not compiled). See DEV_SETUP section 5. The owner's board is FNK0115N (TN,
+resistive), so build `s3_5in_tn`. Then check: picture steady and colors right, taps land where touched after calibration, no dropped lines while the screen redraws, live data.
 
-Freenove ESP32-S3 "CYD", 5.0", 800x480
-([listing](https://www.amazon.com/dp/B0H93Z5DW2)). The listing title says resistive TN touch.
-A community project ([CYD-MacSE](https://github.com/tomtombombadil/CYD-MacSE)) describes a
-Freenove 5" with capacitive GT911 touch (FNK0115Q, 16 MB flash, 8 MB PSRAM). **Confirm the
-model and touch type from the board's label before writing drivers.** Vendor code:
-[Freenove_ESP32_S3_Display](https://github.com/Freenove/Freenove_ESP32_S3_Display).
+### 3. Turn the display off and on
 
-The app already picks fonts and spacing from the display size. Needed: a `platformio.ini` env,
-`hal.h` for the display and touch (capacitive touch needs no calibration), `platform_config.h`
-and hardware notes in CLAUDE.md.
+Asked for by the owner on 2026-12-14: a way to turn the display off while the board stays
+powered, and a way to turn it back on. Not designed. Ask before building:
+
+- **How to turn it off:** a button in settings, a long press on the card, a physical button (the
+  CYD has BOOT and RST buttons; check which the new board has), a schedule, or the room going
+  dark (the CYD has a light sensor on GPIO 34).
+- **How to turn it on:** a tap anywhere is the obvious choice. That tap should only wake the
+  screen, not skip a flight or press a button underneath.
+- **While off:** whether to keep fetching flights (the card is current on waking) or pause (no
+  OpenSky credits or lookups used).
+
+What exists: `hal_set_brightness(0)` should turn the CYD's backlight off (not yet tried). The
+settings' brightness steps stop at 20% on purpose, so "off" needs to be its own action.
 
 ## Later
 
@@ -67,7 +71,7 @@ and hardware notes in CLAUDE.md.
   book wins, until "Restore original lists".
 - Passwords saved on the board are unencrypted flash.
 - Static RAM is tight: big objects go on the heap (`BackgroundFlightSource` does).
-- `platform/cyd/main.cpp` has no tests, and order matters: anything handed to the app must be
+- `platform/esp32/main.cpp` has no tests, and order matters: anything handed to the app must be
   created first (the scanner was once passed before it existed).
 - On Windows, put `C:\msys64\ucrt64\bin` first on `PATH` before running `pio`.
 

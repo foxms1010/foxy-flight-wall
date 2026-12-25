@@ -4,8 +4,9 @@ A pocket-sized, touchscreen take on a "flight wall": a small ESP32 display that 
 information about aircraft flying overhead — callsign, airline, route, aircraft type,
 altitude and distance.
 
-> **Status:** early development. Nothing here works yet; the README describes where the
-> project is headed.
+> **Status:** runs on the 2.8" board, showing live flights with routes, airline and aircraft
+> type, with on-screen settings. Support for a 5" 800×480 board is written but not yet tried
+> on hardware.
 
 ## Acknowledgements
 
@@ -16,8 +17,8 @@ information for planes in your area. TheFlightWall is licensed under the
 [Apache License 2.0](https://github.com/AxisNimble/TheFlightWall_OSS/blob/main/LICENSE).
 
 Foxy Flight Wall keeps TheFlightWall's overall approach — fetch nearby aircraft from
-OpenSky Network, enrich them with FlightAware AeroAPI, and render a flight card — but
-replaces the 20-panel WS2812B LED matrix with a small touchscreen and an LVGL-based UI.
+OpenSky Network, look up more about them, and render a flight card — but replaces the
+20-panel WS2812B LED matrix with a small touchscreen and an LVGL-based UI.
 Any code adapted from TheFlightWall is marked as such in the source files, as the Apache
 License requires. See [NOTICE](NOTICE) for details.
 
@@ -25,10 +26,10 @@ Thanks to AxisNimble for publishing the original project.
 
 ## Hardware
 
-- **Current target:** ESP32-2432S028R ("Cheap Yellow Display") — ESP32-WROOM-32,
-  2.8" 320×240 ILI9341 display, XPT2046 resistive touch.
-- **Possible later target:** a larger ESP32-S3 board with PSRAM and capacitive touch. The
-  code keeps hardware-specific pieces in a separate platform layer to make that swap easy.
+- **ESP32-2432S028R** ("Cheap Yellow Display") — ESP32-WROOM-32, 2.8" 320×240 ILI9341,
+  XPT2046 resistive touch. Build environment `cyd`.
+- **Freenove ESP32-S3 5" 800×480** — FNK0115Q (IPS, capacitive touch; environment
+  `s3_5in_ips`) or FNK0115N (TN, resistive touch; `s3_5in_tn`).
 
 ## Software stack
 
@@ -40,12 +41,13 @@ Thanks to AxisNimble for publishing the original project.
 
 ## Data sources
 
-- [OpenSky Network](https://opensky-network.org/) — live aircraft positions
-- [FlightAware AeroAPI](https://www.flightaware.com/commercial/aeroapi/) — routes and
-  aircraft details (a paid API; usage is billed per query)
+- [OpenSky Network](https://opensky-network.org/) — live aircraft positions (needs your own
+  free OAuth client)
+- [VRS standing data](https://github.com/vradarserver/standing-data) — routes
+- [adsbdb](https://www.adsbdb.com/) — airline names, aircraft type and registered owner
 
-You need your own credentials for both. They go in a local `secrets.h` file that is never
-committed (see `.gitignore`).
+Your OpenSky client, Wi-Fi and location go in a local `secrets.h` file that is never committed.
+See [docs/DEV_SETUP.md](docs/DEV_SETUP.md).
 
 ## License
 

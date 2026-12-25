@@ -3,7 +3,7 @@
 
 /**
  * @file nvs_settings_store.h
- * @brief The CYD's SettingsStore: the ESP32's flash key-value storage (NVS).
+ * @brief The ESP32 boards' SettingsStore: the ESP32's flash key-value storage (NVS).
  */
 #pragma once
 
@@ -12,7 +12,7 @@
 #include <cstddef>  // size_t
 
 #include "app/settings_store.h"
-#include "platform/cyd/platform_config.h"
+#include "platform/esp32/esp32_config.h"
 
 /** Keeps the settings block under one NVS key. */
 class NvsSettingsStore : public SettingsStore {

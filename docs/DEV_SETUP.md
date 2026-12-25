@@ -94,13 +94,31 @@ The first `pio run -e cyd` downloads the ESP32 platform, the Arduino core and th
 compiler (several hundred MB) into `%USERPROFILE%\.platformio`. Let it finish; later builds
 reuse them.
 
-## 5. Secrets for live flight data (the CYD build needs this)
+## 5. The 5" board (ESP32-S3)
 
-The CYD build reads Wi-Fi, OpenSky and location settings from `src/platform/cyd/secrets.h`.
+Read the model off the board or its box: **FNK0115Q** is the IPS panel with capacitive touch
+(environment `s3_5in_ips`), **FNK0115N** (Freenove's README also calls it R) the TN panel with resistive touch (`s3_5in_tn`).
+Flash it with, for example:
+
+```powershell
+pio run -e s3_5in_tn -t upload -t monitor
+```
+
+The first build for this board downloads the ESP32-S3 Xtensa compiler
+(`toolchain-xtensa-esp32s3`) and a copy of the libraries into the project's `.pio` folder. It
+uses the same CH340 driver as above.
+
+If the serial monitor says no PSRAM was found, check the marking on the module's metal lid:
+`N16R8` matches the settings in `platformio.ini`; for `N8R2`, change
+`board_build.arduino.memory_type` to `qio_qspi`.
+
+## 6. Secrets for live flight data (both boards need this)
+
+The device builds read Wi-Fi, OpenSky and location settings from `src/platform/esp32/secrets.h`.
 That file is gitignored, so a fresh clone doesn't have it and the build stops with an
 instruction to create it.
 
-1. Copy `src/platform/cyd/secrets.example.h` to `src/platform/cyd/secrets.h`.
+1. Copy `src/platform/esp32/secrets.example.h` to `src/platform/esp32/secrets.h`.
 2. Fill in your 2.4 GHz Wi-Fi name and password, your latitude and longitude in decimal degrees,
    and your OpenSky OAuth client ID and secret.
 3. Create the OpenSky client in your account on <https://opensky-network.org> (look for the API
@@ -109,7 +127,7 @@ instruction to create it.
 
 The simulator and the tests never read this file: they use the built-in demo data.
 
-## 6. Git identity (one time per machine)
+## 7. Git identity (one time per machine)
 
 ```bash
 git config --global user.name "Your Name"

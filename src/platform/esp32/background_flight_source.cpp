@@ -5,20 +5,20 @@
  * @file background_flight_source.cpp
  * @brief FreeRTOS task wrapper around OpenSkyFetcher. See background_flight_source.h.
  */
-#include "platform/cyd/background_flight_source.h"
+#include "platform/esp32/background_flight_source.h"
 
 #include <Arduino.h>  // Serial, millis(), ESP
 
 #include <algorithm>  // std::min
 
 #include "app/flight_list.h"  // is_shown
-#include "platform/cyd/platform_config.h"
+#include "platform/esp32/esp32_config.h"
 
 /**
  * @brief Stores the fetcher and enricher. The task isn't created until start().
  */
 BackgroundFlightSource::BackgroundFlightSource(OpenSkyFetcher& fetcher, FlightEnricher& enricher,
-                                               CydHttpClient& http)
+                                               Esp32HttpClient& http)
     : fetcher_(fetcher), http_(http), enricher_(enricher) {}
 
 /**

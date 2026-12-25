@@ -20,7 +20,7 @@
 #include "app/flight_source.h"
 #include "app/network_scanner.h"
 #include "app/opensky_fetcher.h"
-#include "platform/cyd/cyd_http_client.h"
+#include "platform/esp32/esp32_http_client.h"
 
 /**
  * @brief Fetches flights, and looks up their airlines and routes, on a separate task so the
@@ -45,7 +45,7 @@ public:
      * @param enricher  Adds airline and route to each fetched list. Same rules as @p fetcher.
      * @param http      The client both use; told which network to join.
      */
-    BackgroundFlightSource(OpenSkyFetcher& fetcher, FlightEnricher& enricher, CydHttpClient& http);
+    BackgroundFlightSource(OpenSkyFetcher& fetcher, FlightEnricher& enricher, Esp32HttpClient& http);
 
     /**
      * @brief Creates the fetch task. Call once, before the first request_refresh().
@@ -82,7 +82,7 @@ private:
     void run();
 
     OpenSkyFetcher& fetcher_;                    ///< Does the fetching.
-    CydHttpClient& http_;                        ///< Its network connection.
+    Esp32HttpClient& http_;                        ///< Its network connection.
     portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;  ///< Guards the two fields below.
     SearchSettings pending_{};                   ///< Latest settings from the UI thread.
     uint32_t pending_version_ = 0;               ///< Counts configure() and set_networks() calls.

@@ -3,7 +3,7 @@
 
 /**
  * @file main.cpp
- * @brief CYD entry point: wires live OpenSky data into the app, then runs its loop.
+ * @brief Entry point for the ESP32 boards: wires live OpenSky data into the app, then runs its loop.
  *
  * There is no main() here: on the ESP32, the Arduino core owns the real entry point. It
  * calls setup() once, then loop() forever. This file is the only one that reads secrets.h; the
@@ -23,17 +23,17 @@
 #include "app/opensky_fetcher.h"
 #include "app/route_cache.h"
 #include "app/strings.h"
-#include "platform/cyd/background_flight_source.h"
-#include "platform/cyd/cyd_http_client.h"
-#include "platform/cyd/nvs_settings_store.h"
-#include "platform/cyd/platform_config.h"
+#include "platform/esp32/background_flight_source.h"
+#include "platform/esp32/esp32_http_client.h"
+#include "platform/esp32/nvs_settings_store.h"
+#include "platform/esp32/esp32_config.h"
 
 // secrets.h is gitignored, so a fresh clone doesn't have it. Fail the build with instructions
 // instead of a confusing "file not found".
-#if !__has_include("platform/cyd/secrets.h")
-#error "Create src/platform/cyd/secrets.h: copy secrets.example.h next to it and fill in your values."
+#if !__has_include("platform/esp32/secrets.h")
+#error "Create src/platform/esp32/secrets.h: copy secrets.example.h next to it and fill in your values."
 #endif
-#include "platform/cyd/secrets.h"
+#include "platform/esp32/secrets.h"
 
 namespace {
 
@@ -46,7 +46,7 @@ AddressBook s_seed = book_empty();  // filled from secrets.h by fill_seed()
 
 // Static storage on purpose: these hold tens of KB of buffers (too big for the loop task's
 // stack), and they must outlive setup(). Declaration order is construction order.
-CydHttpClient s_http;
+Esp32HttpClient s_http;
 OpenSkyFetcher s_fetcher(s_http, OpenSkyConfig{secrets::kOpenSkyClientId, secrets::kOpenSkyClientSecret,
                                               GeoPoint{secrets::kLocations[0].lat, secrets::kLocations[0].lon},
                                               app_cfg::kSearchRadiusKm});

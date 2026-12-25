@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /**
- * @file cyd_http_client.h
- * @brief HttpClient for the CYD: Wi-Fi, a clock set from the internet, and verified HTTPS.
+ * @file esp32_http_client.h
+ * @brief HttpClient for the ESP32: Wi-Fi, a clock set from the internet, and verified HTTPS.
  */
 #pragma once
 
@@ -33,10 +33,10 @@
  * send() blocks, for up to tens of seconds when Wi-Fi is down. Call it only from a background
  * task (see BackgroundFlightSource), never from the UI loop.
  */
-class CydHttpClient : public HttpClient {
+class Esp32HttpClient : public HttpClient {
 public:
     /** Touches no hardware, so it is safe to construct before Arduino has started. */
-    CydHttpClient() = default;
+    Esp32HttpClient() = default;
 
     /**
      * @brief Sets the networks that may be joined, and drops the connection. Call from the same
