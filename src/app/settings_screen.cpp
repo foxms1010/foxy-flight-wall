@@ -83,6 +83,7 @@ lv_timer_t* s_timer = nullptr;      ///< Polls the scan while the scan page is u
 void show_page(Page page);
 void on_back(lv_event_t* event);
 void set_choice(char (&field)[settings_cfg::kNameSize], const char* name);
+void choose_network_name();
 
 /** @return The sizes for this display. */
 const Metrics& metrics() {
@@ -177,9 +178,11 @@ void add_row(lv_obj_t* list, const char* name, const char* note, lv_event_cb_t o
  * @param on_pick Click handler for the row.
  * @param on_edit Click handler for the pencil.
  * @param data    Entry index, passed to both.
+ * @param status  Network status to note on the row, or nullptr.
+ * @param color   Its colour.
  */
 void add_entry_row(lv_obj_t* list, const char* name, bool ticked, lv_event_cb_t on_pick, lv_event_cb_t on_edit,
-                   intptr_t data) {
+                   intptr_t data, const char* status = nullptr, uint32_t color = theme::kMuted) {
     const Metrics& m = metrics();
     lv_obj_t* line = lv_obj_create(list);
     style_tile(line);
@@ -190,6 +193,9 @@ void add_entry_row(lv_obj_t* list, const char* name, bool ticked, lv_event_cb_t 
     lv_obj_t* row = lv_obj_get_child(line, 0);
     lv_obj_set_width(row, 0);
     lv_obj_set_flex_grow(row, 1);  // the pencil takes what it needs, the row the rest
+    if (status != nullptr) {
+        lv_obj_move_to_index(add_text(row, status, color), 1);  // after the name, before the tick
+    }
     lv_obj_t* pencil = add_small_button(line, LV_SYMBOL_EDIT, on_edit, data);
     lv_obj_set_style_bg_color(pencil, lv_color_hex(theme::kTile), 0);
     lv_obj_set_height(pencil, m.row_height);
@@ -231,9 +237,8 @@ void on_edit_location(lv_event_t* event) {
     show_page(Page::kLocationForm);
 }
 
-/** "+ Add a network": scan, or go straight to typing the name if there is no scanner. */
-void on_add_network(lv_event_t* /*event*/) {
-    start_network(-1);
+/** Picks the draft's name: from a scan, or by typing it if there is no scanner. */
+void choose_network_name() {
     if (s_context.scanner == nullptr) {
         ask(Input::kNetworkName);
         return;
@@ -242,6 +247,12 @@ void on_add_network(lv_event_t* /*event*/) {
     s_scanning = true;
     s_context.scanner->start_scan();
     show_page(Page::kScan);
+}
+
+/** "+ Add a network": starts a draft and asks for its name. */
+void on_add_network(lv_event_t* /*event*/) {
+    start_network(-1);
+    choose_network_name();
 }
 
 void on_add_location(lv_event_t* /*event*/) {
@@ -257,7 +268,11 @@ void on_scan_row(lv_event_t* event) {
         return;
     }
     set_choice(s_network.name, s_scan.names[i]);
-    ask(Input::kPassword);
+    if (s_new) {
+        ask(Input::kPassword);
+    } else {
+        show_page(Page::kNetworkForm);  // renaming: the password is already there
+    }
 }
 
 /** Timer on the scan page: redraws once the scan is done. */
@@ -420,6 +435,8 @@ void on_field(lv_event_t* event) {
     const intptr_t field = reinterpret_cast<intptr_t>(lv_event_get_user_data(event));
     if (field < 0) {
         show_page(Page::kPickUsual);
+    } else if (static_cast<Input>(field) == Input::kNetworkName) {
+        choose_network_name();
     } else {
         ask(static_cast<Input>(field));
     }
@@ -564,7 +581,9 @@ void on_back(lv_event_t* /*event*/) {
         case Page::kDisplay:
             show_page(Page::kMenu);
             break;
-        case Page::kScan:
+        case Page::kScan:  // to the form when renaming, to the list when adding
+            show_page(s_new ? Page::kWifi : Page::kNetworkForm);
+            break;
         case Page::kNetworkForm:
             show_page(Page::kWifi);
             break;
@@ -689,9 +708,21 @@ void build_wifi(lv_obj_t* list) {
     const SavedLists& lists = s_view.lists;
     const int chosen = network_index(lists, *s_context.prefs);
     add_row(list, strings::kAuto, chosen < 0 ? LV_SYMBOL_OK : nullptr, on_network_row, -1);
+    // After an edit that isn't applied yet, the source's positions may not match this list.
+    const FlightSource* source = *s_context.book_changed ? nullptr : s_context.source;
     for (size_t i = 0; i < lists.network_count; ++i) {
-        add_entry_row(list, lists.networks[i].name, chosen == static_cast<int>(i), on_network_row, on_edit_network,
-                      static_cast<intptr_t>(i));
+        const int index = static_cast<int>(i);
+        const char* status = nullptr;
+        uint32_t color = theme::kMuted;
+        if (source != nullptr && source->link_state() == LinkState::kUp && source->connected_network() == index) {
+            status = strings::kConnected;
+            color = theme::kAccent;
+        } else if (source != nullptr && source->network_failed(index)) {
+            status = strings::kJoinFailed;
+            color = theme::kDoubtful;
+        }
+        add_entry_row(list, lists.networks[i].name, chosen == index, on_network_row, on_edit_network,
+                      static_cast<intptr_t>(i), status, color);
     }
     add_row(list, strings::kAddNetwork, nullptr, on_add_network, 0);
 }

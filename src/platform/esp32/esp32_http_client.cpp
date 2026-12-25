@@ -105,6 +105,10 @@ const char* describe_wifi_status(wl_status_t status) {
  */
 void report_wifi_scan(const char* ssid) {
     const int found = WiFi.scanNetworks();  // blocks for a few seconds
+    if (found < 0) {  // an error code, not a count: nothing can be said about the network
+        Serial.printf("Wi-Fi: the scan failed (code %d), so it is unknown whether your network is in range\n", found);
+        return;
+    }
     Serial.printf("Wi-Fi: scan sees %d networks on 2.4 GHz\n", found);
     for (int i = 0; i < found; ++i) {
         if (WiFi.SSID(i) == ssid) {
@@ -127,6 +131,8 @@ void Esp32HttpClient::set_networks(const NetworkEntry* networks, size_t count) {
     networks_ = networks;
     network_count_ = count;
     chosen_ = -1;
+    failed_ = 0;
+    link_ = LinkState::kConnecting;
     if (connected_ >= 0) {
         drop_connection();
         WiFi.disconnect();
@@ -140,7 +146,14 @@ void Esp32HttpClient::set_networks(const NetworkEntry* networks, size_t count) {
 void Esp32HttpClient::scan(ScanList* out) {
     out->count = 0;
     WiFi.mode(WIFI_STA);
+    if (WiFi.status() != WL_CONNECTED) {
+        WiFi.disconnect();  // a join still being attempted would make the scan fail
+        delay(100);
+    }
     const int found = WiFi.scanNetworks();  // blocks for a few seconds
+    if (found < 0) {
+        Serial.printf("Wi-Fi: the scan failed (code %d)\n", found);
+    }
     for (int i = 0; i < found && out->count < ScanList::kMax; ++i) {
         const String name = WiFi.SSID(i);
         bool listed = name.length() == 0;  // hidden networks have no name to show
@@ -169,7 +182,20 @@ void Esp32HttpClient::select_network(int index) {
         drop_connection();
         WiFi.disconnect();
         connected_ = -1;
+        link_ = LinkState::kConnecting;
     }
+    if (index >= 0 && connected_ != index) {  // a fresh pick: forget its earlier failure
+        failed_ &= ~(1u << index);
+        link_ = LinkState::kConnecting;
+    }
+}
+
+/**
+ * @brief Reports kDown as soon as Wi-Fi drops, not only at the next request. See the header.
+ */
+LinkState Esp32HttpClient::link_state() const {
+    const LinkState state = link_;
+    return (state == LinkState::kUp && WiFi.status() != WL_CONNECTED) ? LinkState::kDown : state;
 }
 
 /**
@@ -192,13 +218,17 @@ bool Esp32HttpClient::join(size_t index) {
         if (millis() - started >= platform_cfg::kWifiConnectTimeoutMs) {
             Serial.printf("Wi-Fi: timed out, status %d: %s\n", static_cast<int>(WiFi.status()),
                           describe_wifi_status(WiFi.status()));
+            WiFi.disconnect();  // stop trying first: a scan fails while a join is in progress
+            delay(100);
             report_wifi_scan(network.name);
-            WiFi.disconnect();
+            failed_ |= 1u << index;
             return false;
         }
         delay(platform_cfg::kWifiPollMs);  // yields to other tasks while waiting
     }
     connected_ = static_cast<int>(index);
+    failed_ &= ~(1u << index);
+    link_ = LinkState::kUp;
     Serial.println("Wi-Fi: connected");
     return true;
 }
@@ -277,8 +307,10 @@ bool Esp32HttpClient::ensure_network() {
         certificate_set_ = true;
     }
     if (WiFi.status() != WL_CONNECTED && !connect_wifi()) {
+        link_ = LinkState::kDown;  // later retries don't go back to "connecting"
         return false;
     }
+    link_ = LinkState::kUp;  // also when Wi-Fi reconnected by itself
     if (!clock_set_ && !sync_clock()) {
         return false;
     }

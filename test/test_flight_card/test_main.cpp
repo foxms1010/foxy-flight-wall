@@ -657,6 +657,19 @@ void test_badge_in_miles() {
     TEST_ASSERT_EQUAL_STRING("mi NW", lv_label_get_text(g_card.distance_unit));
 }
 
+/** A warning takes the hint's place and survives the next card; "" brings the hint back. */
+void test_warning_replaces_hint() {
+    show(sample_flight());
+
+    flight_card_set_warning(g_card, strings::kOffline);
+    assert_label(g_card.hint, strings::kOffline);
+    show(sample_flight());
+    assert_label(g_card.hint, strings::kOffline);
+
+    flight_card_set_warning(g_card, "");
+    assert_label(g_card.hint, strings::kTapForNext);
+}
+
 /**
  * @brief Test runner entry point.
  *
@@ -691,6 +704,7 @@ int main() {
     RUN_TEST(test_crowded_card_fits_large_screen);
     RUN_TEST(test_only_the_gear_takes_its_own_taps);
     RUN_TEST(test_empty_state);
+    RUN_TEST(test_warning_replaces_hint);
     RUN_TEST(test_badge_in_miles);
     return UNITY_END();
 }

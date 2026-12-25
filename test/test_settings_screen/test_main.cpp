@@ -13,6 +13,7 @@
 #include "app/settings.h"
 #include "app/address_book.h"
 #include "app/settings_screen.h"
+#include "app/flight_source.h"
 #include "platform/fake/fake_network_scanner.h"
 #include "app/strings.h"
 #include "platform/fake/hal_fake.h"
@@ -25,6 +26,22 @@ static int g_closed;
 static int g_brightness;
 static lv_obj_t* g_home;
 static FakeNetworkScanner g_scanner;
+
+/** A flight source that only reports network status. */
+class StatusSource : public FlightSource {
+public:
+    int connected = -1;  ///< Network in use.
+    int failed = -1;     ///< Network that couldn't be joined.
+    void request_refresh() override {}
+    FetchStatus poll(Flight*, size_t, size_t*) override { return FetchStatus::kNothingNew; }
+    int connected_network() const override { return connected; }
+    bool network_failed(int index) const override { return index == failed; }
+};
+
+static StatusSource g_status;
+
+/** Reopens the menu with a source that reports network status, then goes to the Wi-Fi page. */
+static void open_wifi_with_status();
 
 static void on_brightness(uint8_t percent) { g_brightness = percent; }
 static void on_close() { ++g_closed; }
@@ -103,6 +120,38 @@ static void click_step(const char* title, const char* sign) {
     lv_obj_t* label = find_label(lv_screen_active(), title);
     TEST_ASSERT_NOT_NULL_MESSAGE(label, title);
     click_in(lv_obj_get_parent(label), sign);
+}
+
+static void open_wifi_with_status() {
+    settings_screen_reset();
+    SettingsContext context{&g_book, &g_prefs, &g_changed, &g_scanner, on_brightness, on_close};
+    context.source = &g_status;
+    settings_screen_open(context);
+    lv_timer_handler();
+    click(strings::kWifi);
+}
+
+/** The network in use and one that failed are marked; the others say nothing. */
+void test_wifi_page_shows_status() {
+    g_status = StatusSource{};
+    g_status.connected = 0;
+    g_status.failed = 1;
+
+    open_wifi_with_status();
+
+    TEST_ASSERT_TRUE(shows(strings::kConnected));
+    TEST_ASSERT_TRUE(shows(strings::kJoinFailed));
+}
+
+/** After an unapplied edit the source's positions may not match the list: show no marks. */
+void test_wifi_status_hidden_after_edit() {
+    g_status = StatusSource{};
+    g_status.connected = 0;
+    g_changed = true;
+
+    open_wifi_with_status();
+
+    TEST_ASSERT_FALSE(shows(strings::kConnected));
 }
 
 /** The menu lists the three pages, and back returns to the screen that opened it. */
@@ -254,6 +303,31 @@ void test_add_network() {
     TEST_ASSERT_EQUAL_STRING("Office", g_book.networks[2].location);
     TEST_ASSERT_TRUE(g_changed);
     TEST_ASSERT_TRUE(shows("Cafe"));
+}
+
+/** Changing a saved network's name offers the scan too, and keeps the password. */
+void test_rename_from_scan() {
+    click(strings::kWifi);
+    edit("WorkNet");
+    click(strings::kName);
+    TEST_ASSERT_TRUE(shows(strings::kScanning));
+    finish_scan();
+    click("Library");
+    TEST_ASSERT_TRUE(shows(strings::kSave));  // back on the form, not asked for the password
+    click(strings::kSave);
+
+    TEST_ASSERT_EQUAL_STRING("Library", g_book.networks[1].name);
+    TEST_ASSERT_EQUAL_STRING("password1", g_book.networks[1].password);
+}
+
+/** Back from that list returns to the network, not to the Wi-Fi page. */
+void test_back_from_rename_scan() {
+    click(strings::kWifi);
+    edit("WorkNet");
+    click(strings::kName);
+    click(LV_SYMBOL_LEFT);
+
+    TEST_ASSERT_TRUE(shows(strings::kSave));
 }
 
 /** A network the scan can't see is typed in by name. */
@@ -418,6 +492,10 @@ int main() {
     RUN_TEST(test_units);
     RUN_TEST(test_rows_fit_the_screen);
     RUN_TEST(test_add_network);
+    RUN_TEST(test_wifi_page_shows_status);
+    RUN_TEST(test_wifi_status_hidden_after_edit);
+    RUN_TEST(test_rename_from_scan);
+    RUN_TEST(test_back_from_rename_scan);
     RUN_TEST(test_add_hidden_network);
     RUN_TEST(test_short_password_is_explained);
     RUN_TEST(test_show_password);

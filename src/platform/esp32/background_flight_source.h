@@ -73,7 +73,15 @@ public:
     bool scan_result(ScanList* out) override;
 
     /** @copydoc FlightSource::connected_network */
-    int connected_network() const override { return http_.connected_network(); }
+    int connected_network() const override { return networks_pending_ ? -1 : http_.connected_network(); }
+
+    /** @copydoc FlightSource::link_state */
+    LinkState link_state() const override {
+        return networks_pending_ ? LinkState::kConnecting : http_.link_state();
+    }
+
+    /** @copydoc FlightSource::network_failed */
+    bool network_failed(int index) const override { return !networks_pending_ && http_.network_failed(index); }
 
 private:
     uint32_t apply_settings();
@@ -90,6 +98,7 @@ private:
     size_t pending_network_count_ = 0;           ///< Entries in it.
     bool networks_changed_ = false;              ///< The task hasn't taken it yet.
     NetworkEntry networks_[book_cfg::kMaxNetworks] = {};  ///< The task's own copy, for http_.
+    std::atomic<bool> networks_pending_{false};  ///< A new list isn't in use yet: no status for it.
     std::atomic<bool> fetch_wanted_{false};      ///< request_refresh() asked for a fetch.
     std::atomic<bool> scan_wanted_{false};       ///< start_scan() asked for a scan.
     std::atomic<bool> scan_done_{false};         ///< scan_ holds a finished result.

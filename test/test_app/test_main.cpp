@@ -163,6 +163,8 @@ public:
     SearchSettings area{};  ///< Latest configure() argument.
     int configure_count = 0;
     int connected = -1;  ///< What connected_network() reports.
+    LinkState link = LinkState::kUp;  ///< What link_state() reports.
+    LinkState link_state() const override { return link; }
 
     size_t network_count = 0;           ///< From set_networks().
     char first_password[book_cfg::kPasswordSize] = "";
@@ -441,6 +443,79 @@ void test_empty_update_shows_no_flights() {
     app_loop();
 
     TEST_ASSERT_TRUE(screen_shows(strings::kNoFlights));
+}
+
+/** Before the network is up, the empty card says it is connecting, not that the sky is empty. */
+void test_card_says_connecting() {
+    ScriptedSource source;
+    source.link = LinkState::kConnecting;
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    TEST_ASSERT_TRUE(screen_shows(strings::kConnecting));
+    TEST_ASSERT_FALSE(screen_shows(strings::kNoFlights));
+}
+
+/** Connected but no answer yet, then an empty answer. */
+void test_card_waits_for_first_answer() {
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+    TEST_ASSERT_TRUE(screen_shows(strings::kLooking));
+
+    source.queue(FetchStatus::kUpdated);
+    app_loop();
+
+    TEST_ASSERT_TRUE(screen_shows(strings::kNoFlights));
+}
+
+/** The card follows the link as it changes, without waiting for a fetch. */
+void test_card_says_no_wifi() {
+    ScriptedSource source;
+    source.link = LinkState::kConnecting;
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    source.link = LinkState::kDown;
+    app_loop();
+
+    TEST_ASSERT_TRUE(screen_shows(strings::kNoWifi));
+}
+
+/** Wi-Fi works but the flight service doesn't: don't blame the network. */
+void test_card_says_no_flight_data() {
+    ScriptedSource source;
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    source.queue(FetchStatus::kFailed);
+    app_loop();
+
+    TEST_ASSERT_TRUE(screen_shows(strings::kNoData));
+}
+
+/** Old flights stay up when something breaks, with a warning that goes away again. */
+void test_stale_flights_are_marked() {
+    ScriptedSource source;
+    const Flight first[] = {make_flight("KEEP", "000001", 0.01)};
+    source.queue(FetchStatus::kUpdated, first, 1);
+    app_use_flight_source(&source);
+    TEST_ASSERT_TRUE(app_setup());
+
+    source.link = LinkState::kDown;
+    app_loop();
+    TEST_ASSERT_TRUE(screen_shows("KEEP"));
+    TEST_ASSERT_TRUE(screen_shows(strings::kOffline));
+
+    source.link = LinkState::kUp;
+    source.queue(FetchStatus::kFailed);
+    app_loop();
+    TEST_ASSERT_TRUE(screen_shows(strings::kNotUpdating));
+
+    source.queue(FetchStatus::kUpdated, first, 1);
+    app_loop();
+    TEST_ASSERT_FALSE(screen_shows(strings::kNotUpdating));
+    TEST_ASSERT_TRUE(screen_shows(strings::kTapForNext));
 }
 
 /**
@@ -757,6 +832,11 @@ int main() {
     RUN_TEST(test_update_keeps_current_aircraft);
     RUN_TEST(test_failed_refresh_keeps_list);
     RUN_TEST(test_empty_update_shows_no_flights);
+    RUN_TEST(test_card_says_connecting);
+    RUN_TEST(test_card_waits_for_first_answer);
+    RUN_TEST(test_card_says_no_wifi);
+    RUN_TEST(test_card_says_no_flight_data);
+    RUN_TEST(test_stale_flights_are_marked);
     RUN_TEST(test_observer_decides_closest);
     RUN_TEST(test_tap_on_gear_opens_settings);
     RUN_TEST(test_shows_demo_location_by_default);

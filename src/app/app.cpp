@@ -49,6 +49,11 @@ UserPrefs s_prefs{};                     ///< The viewer's choices, edited by th
 UserPrefs s_saved_prefs{};               ///< The choices as last applied, to spot changes.
 SearchSettings s_search{};               ///< What the source was last told.
 int s_connected = -1;                    ///< Last network the source reported.
+LinkState s_link = LinkState::kUp;       ///< Last connection state the source reported.
+
+/** How asking for the current area's flights has gone. */
+enum class Fetch { kWaiting, kOk, kFailed };
+Fetch s_fetch = Fetch::kWaiting;         ///< Result of the latest finished refresh.
 
 Flight s_flights[app_cfg::kMaxFlights];  ///< Airborne flights, closest first. Fixed block, no heap.
 size_t s_flight_count = 0;               ///< Valid entries in s_flights.
@@ -59,12 +64,35 @@ Carousel s_carousel{};                   ///< Which flight is showing, and since
 IntervalTimer s_poll_timer{};            ///< When to ask the source for fresh data.
 FlightCardHandles s_card{};              ///< The on-screen card.
 
+/** @return Why there are no flights to show: only a successful fetch means an empty sky. */
+const char* empty_message() {
+    if (s_link == LinkState::kConnecting) {
+        return strings::kConnecting;
+    }
+    if (s_link == LinkState::kDown) {
+        return strings::kNoWifi;
+    }
+    if (s_fetch == Fetch::kFailed) {
+        return strings::kNoData;
+    }
+    return s_fetch == Fetch::kWaiting ? strings::kLooking : strings::kNoFlights;
+}
+
+/** @return What to warn about while old flights are on screen, or "". */
+const char* stale_warning() {
+    if (s_link == LinkState::kDown) {
+        return strings::kOffline;
+    }
+    return s_fetch == Fetch::kFailed ? strings::kNotUpdating : "";
+}
+
 /**
- * @brief Puts the carousel's current flight on the card, or the "no flights" message.
+ * @brief Puts the carousel's current flight on the card, or the message saying why there is none.
  */
 void show_current() {
+    flight_card_set_warning(s_card, stale_warning());
     if (s_flight_count == 0) {
-        flight_card_show_empty(s_card);
+        flight_card_show_empty(s_card, empty_message());
         return;
     }
     const Flight& flight = s_flights[s_carousel.index];
@@ -114,6 +142,7 @@ bool update_search(bool force) {
  */
 void restart_flights() {
     s_flight_count = 0;
+    s_fetch = Fetch::kWaiting;  // the old result was for the old area or networks
     carousel_reset(s_carousel, 0, s_carousel.interval_ms, hal_get_tick_ms());
     show_current();
     s_source->request_refresh();
@@ -169,7 +198,7 @@ void on_brightness(uint8_t percent) { hal_set_brightness(percent); }
 /** Gear tap: opens the settings screens. */
 void on_gear_tap(lv_event_t* /*e*/) {
     settings_screen_open(SettingsContext{&s_book, &s_prefs, &s_book_changed, s_scanner, on_brightness,
-                                         on_settings_closed, s_seed});
+                                         on_settings_closed, s_seed, s_source});
 }
 
 /**
@@ -203,9 +232,16 @@ void apply_source_result() {
     }
 
     size_t received = 0;
-    if (s_source->poll(s_flights, app_cfg::kMaxFlights, &received) != FetchStatus::kUpdated) {
-        return;  // nothing new, or a failure: keep the old list on screen
+    const FetchStatus status = s_source->poll(s_flights, app_cfg::kMaxFlights, &received);
+    if (status == FetchStatus::kNothingNew) {
+        return;
     }
+    if (status == FetchStatus::kFailed) {  // keep the old list on screen, and say it is old
+        s_fetch = Fetch::kFailed;
+        show_current();
+        return;
+    }
+    s_fetch = Fetch::kOk;
 
     s_flight_count = select_airborne_by_distance(s_flights, received, s_observer);
     if (had_flights && s_flight_count > 0) {
@@ -294,6 +330,8 @@ bool app_setup() {
     hal_set_brightness(s_prefs.brightness_pct);
     s_flight_count = 0;
     s_connected = -1;
+    s_link = s_source->link_state();
+    s_fetch = Fetch::kWaiting;
     s_search = SearchSettings{};
     const uint32_t now = hal_get_tick_ms();
     carousel_reset(s_carousel, 0, static_cast<uint32_t>(s_prefs.card_seconds) * kMsPerSecond, now);
@@ -332,6 +370,12 @@ void app_loop() {
         if (update_search(false)) {
             restart_flights();
         }
+    }
+
+    const LinkState link = s_source->link_state();
+    if (link != s_link) {
+        s_link = link;
+        show_current();
     }
 
     if (carousel_update(s_carousel, now)) {

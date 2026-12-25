@@ -12,8 +12,10 @@
 
 #include <atomic>
 #include <cstddef>  // size_t
+#include <cstdint>  // uint32_t
 
 #include "app/address_book.h"
+#include "app/flight_source.h"
 #include "app/http_client.h"
 #include "app/network_scanner.h"
 
@@ -64,6 +66,12 @@ public:
     /** @return Position of the network joined, or -1 when not connected. Safe from any thread. */
     int connected_network() const { return connected_; }
 
+    /** @return State of the Wi-Fi connection. Safe from any thread. */
+    LinkState link_state() const;
+
+    /** @return True if the last attempt to join network @p index failed. Safe from any thread. */
+    bool network_failed(int index) const { return index >= 0 && (failed_ & (1u << index)) != 0; }
+
     /** @copydoc HttpClient::send */
     bool send(const HttpRequest& request, char* body, size_t body_cap, HttpResponse* response) override;
 
@@ -80,6 +88,8 @@ private:
     size_t network_count_ = 0;                ///< How many.
     int chosen_ = -1;                  ///< The one to use, or -1 for any.
     std::atomic<int> connected_{-1};   ///< The one joined, read by the UI thread.
+    std::atomic<LinkState> link_{LinkState::kConnecting};  ///< Read by the UI thread.
+    std::atomic<uint32_t> failed_{0};  ///< One bit per network whose last join failed.
     WiFiClientSecure tls_;       ///< The TLS connection, kept open between requests to the same host.
     HTTPClient http_;            ///< Must outlive single requests: its destructor would close tls_.
     bool certificate_set_ = false;  ///< True once the root certificates have been given to tls_.

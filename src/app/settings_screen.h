@@ -16,6 +16,7 @@
 #include <cstdint>  // uint8_t
 
 #include "app/address_book.h"
+#include "app/flight_source.h"
 #include "app/network_scanner.h"
 #include "app/settings.h"
 
@@ -28,6 +29,7 @@ struct SettingsContext {
     void (*on_brightness)(uint8_t percent);  ///< Called when brightness changes.
     void (*on_close)();                      ///< Called after the last page has been left.
     const AddressBook* defaults;             ///< Preloaded entries the menu can restore, or nullptr.
+    const FlightSource* source;              ///< Says which network is connected, or nullptr.
 };
 
 /**

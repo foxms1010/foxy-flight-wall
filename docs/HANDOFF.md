@@ -38,6 +38,12 @@ Code written 2026-12-24 (`src/platform/s3_5in/`, environments `s3_5in_ips` and `
 `s3_5in_tn` compiles; **not yet flashed** (`s3_5in_ips` not compiled). See DEV_SETUP section 5. The owner's board is FNK0115N (TN,
 resistive), so build `s3_5in_tn`. Then check: picture steady and colors right, taps land where touched after calibration, no dropped lines while the screen redraws, live data.
 
+### Network status (added 2026-12-24)
+
+The empty card says why it is empty, old flights are marked "Offline" or "Not updating", and
+the Wi-Fi page marks the network in use and any that failed. Tests and builds pass; **not yet
+seen on a board**.
+
 ### 3. Turn the display off and on
 
 Asked for by the owner on 2026-12-14: a way to turn the display off while the board stays

@@ -28,6 +28,13 @@ enum class FetchStatus {
     kFailed,      ///< A refresh finished with an error (for example no network). Keep the old list.
 };
 
+/** Whether the source's network connection is usable. */
+enum class LinkState {
+    kConnecting,  ///< Still trying for the first time since the networks or choice changed.
+    kUp,          ///< Connected.
+    kDown,        ///< Couldn't connect, or the connection was lost.
+};
+
 /** Where to look for aircraft, and over which network. */
 struct SearchSettings {
     GeoPoint observer;  ///< Centre of the search; distances are measured from here.
@@ -71,6 +78,15 @@ public:
 
     /** @return Index of the saved network in use, or -1 if not known. */
     virtual int connected_network() const { return -1; }
+
+    /** @return State of the network connection. A source that needs none is always up. */
+    virtual LinkState link_state() const { return LinkState::kUp; }
+
+    /**
+     * @param index  Position in the list given to set_networks().
+     * @return True if the last attempt to join that network failed.
+     */
+    virtual bool network_failed(int /*index*/) const { return false; }
 
     /**
      * @brief Collects the result of a finished refresh, if there is one.

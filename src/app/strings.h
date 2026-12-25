@@ -133,6 +133,20 @@ constexpr const char* kCardPositionFmt = "%u / %u";
 /** Shown when there are no aircraft in the air nearby. */
 constexpr const char* kNoFlights = "No flights overhead";
 
+// What the empty card says instead, when "no flights" would not be true.
+constexpr const char* kConnecting = "Connecting to Wi-Fi...";
+constexpr const char* kLooking = "Looking for flights...";
+constexpr const char* kNoWifi = "No Wi-Fi";
+constexpr const char* kNoData = "Can't get flight data";
+
+// Shown in place of the tap hint while the flights on screen may be out of date.
+constexpr const char* kOffline = "Offline";
+constexpr const char* kNotUpdating = "Not updating";
+
+// Beside a saved network on the Wi-Fi page.
+constexpr const char* kConnected = "Connected";
+constexpr const char* kJoinFailed = "Couldn't connect";
+
 /** Hint at the bottom of the card. */
 constexpr const char* kTapForNext = "Tap for next";
 

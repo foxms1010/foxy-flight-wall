@@ -413,6 +413,12 @@ void show_heading(const FlightCardHandles& card, double heading_deg) {
                                           : strings::kHeadingUnknown);
 }
 
+/** Fills the bottom-right text of a card with a flight: the warning if any, else the tap hint. */
+void show_hint(const FlightCardHandles& card) {
+    set_color(card.hint, card.warning != nullptr ? theme::kDoubtful : theme::kMuted);
+    lv_label_set_text(card.hint, card.warning != nullptr ? card.warning : strings::kTapForNext);
+}
+
 }  // namespace
 
 /**
@@ -473,6 +479,14 @@ void flight_card_set_location(const FlightCardHandles& card, const char* name) {
 /** See flight_card.h. */
 void flight_card_set_units(FlightCardHandles& card, bool miles) { card.miles = miles; }
 
+/** See flight_card.h. */
+void flight_card_set_warning(FlightCardHandles& card, const char* text) {
+    card.warning = text[0] != '\0' ? text : nullptr;
+    if (lv_label_get_text(card.hint)[0] != '\0') {  // blank on the empty card: leave it so
+        show_hint(card);
+    }
+}
+
 /**
  * @brief Fills every row from one flight. See flight_card.h.
  */
@@ -497,15 +511,15 @@ void flight_card_show(const FlightCardHandles& card, const Flight& flight, doubl
     snprintf(text, sizeof(text), strings::kCardPositionFmt, static_cast<unsigned>(index + 1),
              static_cast<unsigned>(count));
     lv_label_set_text(card.position, text);
-    lv_label_set_text(card.hint, strings::kTapForNext);
+    show_hint(card);
 }
 
 /**
  * @brief Shows the "no flights" state. See flight_card.h.
  */
-void flight_card_show_empty(const FlightCardHandles& card) {
+void flight_card_show_empty(const FlightCardHandles& card, const char* message) {
     set_flight_rows_visible(card, false);
-    lv_label_set_text(card.callsign, strings::kNoFlights);
+    lv_label_set_text(card.callsign, message);
     lv_label_set_text(card.airline, "");
     lv_label_set_text(card.hint, "");
 }

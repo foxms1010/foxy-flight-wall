@@ -42,6 +42,7 @@ void BackgroundFlightSource::set_networks(const NetworkEntry* networks, size_t c
     }
     pending_network_count_ = count;
     networks_changed_ = true;
+    networks_pending_ = true;
     ++pending_version_;
     portEXIT_CRITICAL(&lock_);
 }
@@ -91,6 +92,7 @@ uint32_t BackgroundFlightSource::apply_settings() {
     portEXIT_CRITICAL(&lock_);
     if (new_networks) {
         http_.set_networks(networks_, network_count);
+        networks_pending_ = false;
     }
     fetcher_.set_area(settings.observer, settings.radius_km);
     enricher_.set_observer(settings.observer);

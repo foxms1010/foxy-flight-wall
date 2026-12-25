@@ -17,6 +17,7 @@
 #include <cstddef>  // size_t
 
 #include "app/flight.h"
+#include "app/strings.h"
 
 /** Unit conversions for display. Flights are stored in SI units (see flight.h). */
 namespace units {
@@ -55,6 +56,7 @@ struct FlightCardHandles {
     lv_obj_t* location;       ///< Name of the place being watched from.
     lv_obj_t* hint;           ///< "Tap for next"; blank when there are no flights.
     bool miles;               ///< Distances in miles; set with flight_card_set_units().
+    const char* warning;      ///< Replaces the tap hint if not null; see flight_card_set_warning().
 };
 
 /**
@@ -104,8 +106,17 @@ void flight_card_show(const FlightCardHandles& card, const Flight& flight, doubl
                       double bearing_deg, size_t index, size_t count);
 
 /**
- * @brief Shows the "no flights" message, leaving only the gear and location below it.
+ * @brief Shows a message in place of a flight, leaving only the gear and location below it.
+ *
+ * @param card     Card from flight_card_create().
+ * @param message  Why there is no flight.
+ */
+void flight_card_show_empty(const FlightCardHandles& card, const char* message = strings::kNoFlights);
+
+/**
+ * @brief Puts a warning where the tap hint is, on cards showing a flight. It stays until cleared.
  *
  * @param card  Card from flight_card_create().
+ * @param text  The warning, or "" to show the tap hint again. Must outlive the card.
  */
-void flight_card_show_empty(const FlightCardHandles& card);
+void flight_card_set_warning(FlightCardHandles& card, const char* text);
