@@ -130,6 +130,30 @@ void test_match_wifi() {
     TEST_ASSERT_EQUAL_size_t(1, active_location(kLists, p, -1));
 }
 
+/** In miles the radius moves 5 miles at a time; it is stored as the nearest whole km. */
+void test_radius_steps_in_miles() {
+    TEST_ASSERT_EQUAL_UINT8(16, step_radius_km(8, +1, true));   // 5 mi -> 10 mi
+    TEST_ASSERT_EQUAL_UINT8(24, step_radius_km(16, +1, true));  // 10 mi -> 15 mi
+    TEST_ASSERT_EQUAL_UINT8(8, step_radius_km(8, -1, true));
+    TEST_ASSERT_EQUAL_UINT8(48, step_radius_km(48, +1, true));  // 30 mi is the top
+}
+
+/** Changing units moves the radius to the nearest step of the new unit. */
+void test_radius_snaps_to_the_unit() {
+    TEST_ASSERT_EQUAL_UINT8(8, snap_radius_km(10, true));    // 6 mi -> 5 mi
+    TEST_ASSERT_EQUAL_UINT8(10, snap_radius_km(8, false));   // back to km
+    TEST_ASSERT_EQUAL_UINT8(48, snap_radius_km(50, true));
+}
+
+/** A radius chosen in miles survives a restart. */
+void test_miles_radius_is_kept() {
+    UserPrefs p = prefs_defaults();
+    p.miles = true;
+    p.radius_km = 16;
+    prefs_save(g_store, p);
+    TEST_ASSERT_EQUAL_UINT8(16, prefs_load(g_store).radius_km);
+}
+
 /**
  * @brief Test runner entry point.
  *
@@ -137,6 +161,9 @@ void test_match_wifi() {
  */
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_radius_steps_in_miles);
+    RUN_TEST(test_radius_snaps_to_the_unit);
+    RUN_TEST(test_miles_radius_is_kept);
     RUN_TEST(test_defaults);
     RUN_TEST(test_save_then_load);
     RUN_TEST(test_bad_saved_data_gives_safe_values);

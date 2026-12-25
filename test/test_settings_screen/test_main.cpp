@@ -227,7 +227,7 @@ void test_units() {
     click_step(strings::kUnits, "+");
 
     TEST_ASSERT_TRUE(g_prefs.miles);
-    TEST_ASSERT_TRUE(shows("6 mi"));
+    TEST_ASSERT_TRUE(shows("5 mi"));  // 10 km snaps to a round number of miles
     click_step(strings::kUnits, "-");
     TEST_ASSERT_FALSE(g_prefs.miles);
 }

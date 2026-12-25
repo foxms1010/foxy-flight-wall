@@ -23,7 +23,9 @@ namespace settings_cfg {
 /** Room for a network or location name (a Wi-Fi name is at most 32 characters). */
 constexpr size_t kNameSize = 32 + 1;
 
-constexpr uint8_t kRadiusStepsKm[] = {5, 10, 15, 20, 30, 50};  ///< Search radius choices.
+constexpr uint8_t kRadiusStepsKm[] = {5, 10, 15, 20, 25, 30, 35, 40, 45, 50};  ///< Search radius choices.
+/** Radius choices when showing miles: 5 to 30 mi in steps of 5, held as the nearest whole km. */
+constexpr uint8_t kRadiusStepsMilesAsKm[] = {8, 16, 24, 32, 40, 48};
 constexpr uint8_t kCardSecondsSteps[] = {3, 5, 8, 10, 15, 30};  ///< Seconds per card choices.
 constexpr uint8_t kBrightnessStepsPct[] = {20, 40, 60, 80, 100};  ///< Never dark enough to be lost.
 
@@ -87,13 +89,17 @@ UserPrefs prefs_load(SettingsStore& store);
 void prefs_save(SettingsStore& store, const UserPrefs& prefs);
 
 /**
- * @brief The next search radius up or down, stopping at the ends.
+ * @brief The next search radius up or down, stopping at the ends. With @p miles the steps are
+ *        round numbers of miles; the value is still in km.
  *
  * @param km         Current value.
  * @param direction  Positive for bigger, negative for smaller.
  * @return The new value.
  */
-uint8_t step_radius_km(uint8_t km, int direction);
+uint8_t step_radius_km(uint8_t km, int direction, bool miles = false);
+
+/** @return The radius choice of the given unit nearest to @p km, for when the unit changes. */
+uint8_t snap_radius_km(uint8_t km, bool miles);
 
 /** Like step_radius_km(), for seconds per card. */
 uint8_t step_card_seconds(uint8_t seconds, int direction);

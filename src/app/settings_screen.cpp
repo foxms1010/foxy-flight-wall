@@ -636,7 +636,7 @@ void on_step(lv_event_t* event) {
     UserPrefs& prefs = *s_context.prefs;
     switch (static_cast<Field>(data / 2)) {
         case Field::kRadius:
-            prefs.radius_km = step_radius_km(prefs.radius_km, direction);
+            prefs.radius_km = step_radius_km(prefs.radius_km, direction, prefs.miles);
             break;
         case Field::kCardTime:
             prefs.card_seconds = step_card_seconds(prefs.card_seconds, direction);
@@ -647,6 +647,7 @@ void on_step(lv_event_t* event) {
             break;
         case Field::kUnits:
             prefs.miles = direction > 0;
+            prefs.radius_km = snap_radius_km(prefs.radius_km, prefs.miles);  // a round number in the new unit
             break;
     }
     show_page(Page::kDisplay);

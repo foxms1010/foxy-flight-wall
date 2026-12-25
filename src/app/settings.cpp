@@ -92,7 +92,8 @@ UserPrefs prefs_load(SettingsStore& store) {
         return prefs_defaults();
     }
     const UserPrefs fallback = prefs_defaults();
-    if (!is_step(settings_cfg::kRadiusStepsKm, prefs.radius_km)) {
+    if (!is_step(settings_cfg::kRadiusStepsKm, prefs.radius_km) &&
+        !is_step(settings_cfg::kRadiusStepsMilesAsKm, prefs.radius_km)) {
         prefs.radius_km = fallback.radius_km;
     }
     if (!is_step(settings_cfg::kCardSecondsSteps, prefs.card_seconds)) {
@@ -110,7 +111,20 @@ UserPrefs prefs_load(SettingsStore& store) {
 void prefs_save(SettingsStore& store, const UserPrefs& prefs) { store.save(&prefs, sizeof(prefs)); }
 
 /** See settings.h. */
-uint8_t step_radius_km(uint8_t km, int direction) { return step(settings_cfg::kRadiusStepsKm, km, direction); }
+uint8_t step_radius_km(uint8_t km, int direction, bool miles) {
+    return miles ? step(settings_cfg::kRadiusStepsMilesAsKm, km, direction)
+                 : step(settings_cfg::kRadiusStepsKm, km, direction);
+}
+
+/** See settings.h. */
+uint8_t snap_radius_km(uint8_t km, bool miles) {
+    // The nearest choice is either the first one at or above km, or the one below that.
+    const uint8_t above = is_step(settings_cfg::kRadiusStepsKm, km) && !miles
+                              ? km
+                              : step_radius_km(static_cast<uint8_t>(km - 1), +1, miles);
+    const uint8_t below = step_radius_km(above, -1, miles);
+    return (above > km && km - below < above - km) ? below : above;
+}
 
 /** See settings.h. */
 uint8_t step_card_seconds(uint8_t seconds, int direction) {
